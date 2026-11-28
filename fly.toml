@@ -1,0 +1,62 @@
+# Fly.io deployment configuration for E-Minecraft Rust Backend (API + Pipeline Workers)
+# Provision managed Postgres (Neon/Supabase), Redis (Upstash), and R2/S3, then set secrets:
+#   fly secrets set \
+#     EMC_JWT_SECRET="$(openssl rand -hex 32)" \
+#     EMC_MASTER_KEK_HEX="$(openssl rand -hex 32)" \
+#     EMC_CORS_ORIGINS="https://your-app.vercel.app,https://*.vercel.app" \
+#     EMC_PUBLIC_BASE_URL="https://emc-api.fly.dev" \
+#     EMC_LLM_PROVIDER="auto" \
+#     GEMINI_API_KEY="..." \
+#     DATABASE_URL="..." \
+#     REDIS_URL="..."
+
+app = "emc-api"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  EMC_ENV = "production"
+  EMC_BIND_ADDR = "0.0.0.0:8080"
+  EMC_CPU_HEAVY_PERMITS = "4"
+  EMC_LLM_IO_PERMITS = "250"
+  EMC_MAX_WORLD_COST_MICRODOLLARS = "600000"
+  RUST_LOG = "info,emc_server=info,emc_pipeline=info"
+
+[processes]
+  api = "/usr/local/bin/emc-server"
+  worker = "/usr/local/bin/emc-server"
+
+[http_service]
+  processes = ["api"]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  # Concurrency limits tuned for long-lived SSE + 100 concurrent builds (NFR-13)
+  [http_service.concurrency]
+    type = "requests"
+    hard_limit = 250
+    soft_limit = 180
+
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"
+
+[[vm]]
+  processes = ["api"]
+  memory = "1gb"
+  cpu_kind = "shared"
+  cpus = 2
+
+[[vm]]
+  processes = ["worker"]
+  memory = "2gb"
+  cpu_kind = "shared"
+  cpus = 2

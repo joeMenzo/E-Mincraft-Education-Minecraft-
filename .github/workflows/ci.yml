@@ -1,0 +1,126 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Format, Clippy, Tests & Core WASM
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (from rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo & Target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install poppler-utils (pdftotext for Arabic/Unicode PDFs)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (native workspace + all targets)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Clippy (wasm32-unknown-unknown)
+        run: cargo clippy --target wasm32-unknown-unknown -p emc-core -p emc-engine -p emc-mesher-worker -p emc-export-worker -p emc-client -- -D warnings
+
+      - name: Workspace tests (MockLlm, deterministic)
+        run: EMC_LLM_PROVIDER=mock cargo test --workspace
+
+      - name: Build emc-core for wasm32-unknown-unknown
+        run: cargo build -p emc-core --target wasm32-unknown-unknown --release
+
+      - name: Demo loop smoke (MockLlm)
+        run: EMC_LLM_PROVIDER=mock cargo run -p emc-server --bin emc-demo
+
+  build-wasm-dist:
+    name: Build Release WASM Frontend (trunk dist/)
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo & Target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install prebuilt trunk & wasm-bindgen-cli (no cargo install)
+        uses: taiki-e/install-action@v2
+        with:
+          tool: trunk,wasm-bindgen-cli
+
+      - name: Build WASM client bundle
+        working-directory: crates/client-app
+        run: |
+          trunk build --release
+          ls -lh dist/
+          for f in dist/*.wasm; do
+            echo "WASM raw: $(stat -c%s "$f") bytes"
+            echo "WASM gzip: $(gzip -c "$f" | wc -c) bytes"
+          done
+
+      - name: Upload dist/ artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: crates/client-app/dist
+          retention-days: 14
+
+  e2e-headless:
+    name: Fantoccini WebDriver E2E (Chrome + 2D Fallback)
+    needs: build-wasm-dist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo & Target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Download dist/ artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: frontend-dist
+          path: crates/client-app/dist
+
+      - name: Setup Chrome & Chromedriver
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+      - name: Install chromedriver & firefox/geckodriver
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils firefox
+          curl -sSL https://github.com/mozilla/geckodriver/releases/download/v0.35.0/geckodriver-v0.35.0-linux64.tar.gz | sudo tar -xz -C /usr/local/bin
+
+      - name: Build emc-server binary
+        run: cargo build -p emc-server --bin emc-server
+
+      - name: Run Fantoccini E2E & 2D Fallback tests
+        run: EMC_LLM_PROVIDER=mock cargo test -p emc-client --test e2e_fantoccini --test qa_e2e_browser -- --ignored --nocapture
+
+      - name: Upload E2E screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-screenshots
+          path: target/e2e-screenshots
+          if-no-files-found: ignore

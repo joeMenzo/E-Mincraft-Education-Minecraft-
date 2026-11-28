@@ -1,0 +1,82 @@
+name: Nightly Full Suite & Release Gate
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+    inputs:
+      run_release_gate:
+        description: "Run strict §17 release gate including all BUG-gated tests"
+        required: false
+        default: "true"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  nightly-full-suite:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo & Target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install prebuilt trunk & wasm-bindgen-cli
+        uses: taiki-e/install-action@v2
+        with:
+          tool: trunk,wasm-bindgen-cli
+
+      - name: Install poppler-utils, Firefox, and Geckodriver
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils firefox
+          curl -sSL https://github.com/mozilla/geckodriver/releases/download/v0.35.0/geckodriver-v0.35.0-linux64.tar.gz | sudo tar -xz -C /usr/local/bin
+
+      - name: Build release WASM frontend
+        working-directory: crates/client-app
+        run: trunk build --release
+
+      - name: Build emc-server
+        run: cargo build -p emc-server --bin emc-server
+
+      - name: Run 100-Concurrent-Build Load Test (NFR-13)
+        run: EMC_LLM_PROVIDER=mock cargo test -p emc-server --test qa_perf_load -- --nocapture
+
+      - name: Run 30-Minute Accelerated Soak Test (DoD-19)
+        run: cargo test -p emc-engine --test soak_test -- --nocapture
+
+      - name: Run Full Headless WebDriver E2E + 2D Fallback + Computed Styles
+        run: EMC_LLM_PROVIDER=mock cargo test -p emc-client --test e2e_fantoccini --test qa_e2e_browser -- --ignored --nocapture
+
+      - name: Upload E2E Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-e2e-screenshots
+          path: target/e2e-screenshots
+          if-no-files-found: ignore
+
+  release-gate-audit:
+    if: github.event.inputs.run_release_gate == 'true' || github.event_name == 'schedule'
+    needs: nightly-full-suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo & Target
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run strict §17 release gate check
+        run: EMC_LLM_PROVIDER=mock cargo test --workspace -- --include-ignored --skip e2e_ --skip test_e2e_ --skip design_s04_e2e --skip m1_fr202_real_llm

@@ -1,0 +1,13 @@
+target/
+dist/
+crates/client-app/dist/
+.git/
+.github/
+.freebuff/
+.env
+.env.*
+!.env.example
+uploads/
+*.log
+docs/*.md
+!docs/openapi.yaml
