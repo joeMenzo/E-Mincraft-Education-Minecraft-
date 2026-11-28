@@ -1,0 +1,3 @@
+-- 202611170001_enable_extensions.sql
+CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+CREATE EXTENSION IF NOT EXISTS "vector";

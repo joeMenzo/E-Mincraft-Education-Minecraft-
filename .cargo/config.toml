@@ -1,0 +1,3 @@
+[build]
+# Use local sysroot when present so wasm32-unknown-unknown compiles without root
+rustflags = ["--sysroot=/home/joemenzo/.local/rust-sysroot"]

@@ -1,0 +1,834 @@
+openapi: 3.1.0
+info:
+  title: E-Minecraft Backend API
+  version: 1.0.0
+  description: Rust (axum) backend. Field names follow PRD section 20. See docs/CONTRACTS.md.
+servers:
+  - url: https://api.e-minecraft.example
+security:
+  - BearerAuth: []
+paths:
+  /api/documents:
+    post:
+      operationId: uploadDocument
+      summary: Upload a PDF and start a build
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+                password: {type: string, writeOnly: true}
+                keep_source: {type: boolean, default: true}
+                theme_override: {$ref: '#/components/schemas/WorldTheme'}
+                force_english_teach: {type: boolean, default: false}
+      responses:
+        '202': {description: Accepted, content: {application/json: {schema: {$ref: '#/components/schemas/UploadAccepted'}}}}
+        '200': {description: Duplicate, content: {application/json: {schema: {$ref: '#/components/schemas/DuplicateUpload'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '413': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+  /api/documents/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    delete:
+      operationId: deleteDocument
+      parameters:
+        - {name: delete_world, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '204': {description: 'Deleted source, or soft-deleted world with 30-day undo'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/documents/{id}/events:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: documentEvents
+      summary: SSE build stream
+      parameters:
+        - {name: Last-Event-ID, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: {$ref: '#/components/schemas/SseEvent'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/documents/{id}/restore:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: restoreDocument
+      responses:
+        '200': {description: Restored}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/documents/{id}/retry:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: retryBuild
+      parameters:
+        - {name: force_english_teach, in: query, schema: {type: boolean}}
+        - {name: rebuild, in: query, schema: {type: boolean, default: false}}
+      responses:
+        '202': {description: Resumed, content: {application/json: {schema: {$ref: '#/components/schemas/UploadAccepted'}}}}
+        '409': {$ref: '#/components/responses/Error'}
+  /api/worlds:
+    get:
+      operationId: listWorlds
+      responses:
+        '200': {description: Library shelf, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/WorldCard'}}}}}
+  /api/worlds/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      operationId: patchWorld
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title: {type: string, maxLength: 80}
+                theme: {$ref: '#/components/schemas/WorldTheme'}
+                reroll_decoration: {type: boolean}
+      responses:
+        '200': {description: Updated, content: {application/json: {schema: {$ref: '#/components/schemas/WorldCard'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/worlds/{id}/manifest:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getManifest
+      responses:
+        '200': {description: Manifest, headers: {ETag: {schema: {type: string}}}, content: {application/json: {schema: {$ref: '#/components/schemas/WorldManifest'}}}}
+        '304': {description: Not modified}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/worlds/{id}/regions/{rid}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+      - {name: rid, in: path, required: true, schema: {type: string, pattern: '^r[0-9]+$'}}
+    get:
+      operationId: getRegion
+      responses:
+        '200': {description: Region detail, content: {application/json: {schema: {$ref: '#/components/schemas/RegionDetail'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/worlds/{id}/progress:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getProgress
+      responses:
+        '200': {description: Progress, content: {application/json: {schema: {$ref: '#/components/schemas/PlayerProgress'}}}}
+    put:
+      operationId: putProgress
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ProgressSyncRequest'}}}
+      responses:
+        '200': {description: Merged, content: {application/json: {schema: {$ref: '#/components/schemas/ProgressSyncResponse'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /api/worlds/{id}/advancements:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getAdvancements
+      responses:
+        '200': {description: Catalog of 22, content: {application/json: {schema: {type: array, minItems: 22, maxItems: 22, items: {$ref: '#/components/schemas/Advancement'}}}}}
+  /api/worlds/{id}/guardian:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: guardian
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/GuardianRequest'}}}
+      responses:
+        '200': {description: Started or graded, content: {application/json: {schema: {$ref: '#/components/schemas/GuardianResponse'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /api/worlds/{id}/export:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: exportWorld
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind]
+              properties:
+                kind: {type: string, enum: [certificate, study_sheet_md, study_sheet_pdf, mindmap_png, mindmap_json]}
+      responses:
+        '200': {description: Presigned URL, content: {application/json: {schema: {$ref: '#/components/schemas/ExportResponse'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+  /api/worlds/{id}/reviews/due:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: reviewsDue
+      responses:
+        '200':
+          description: Due cards
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [due_count, ku_ids]
+                properties:
+                  due_count: {type: integer, minimum: 0}
+                  ku_ids: {type: array, items: {type: string}}
+  /api/kus/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getKu
+      parameters:
+        - {name: level, in: query, schema: {$ref: '#/components/schemas/ReadingLevel'}}
+      responses:
+        '200': {description: KU card, content: {application/json: {schema: {$ref: '#/components/schemas/KnowledgeUnit'}}}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/kus/{id}/simplify:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: simplifyKu
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                world_id: {type: string}
+                from_level: {$ref: '#/components/schemas/ReadingLevel'}
+      responses:
+        '200':
+          description: Simpler text (cached or generated)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [level, text, cached, ai_disclosure]
+                properties:
+                  level: {$ref: '#/components/schemas/ReadingLevel'}
+                  text: {type: string}
+                  reading_grade: {type: number}
+                  cached: {type: boolean}
+                  ai_disclosure: {$ref: '#/components/schemas/AiDisclosure'}
+                  new_advancements: {type: array, items: {$ref: '#/components/schemas/AdvancementToast'}}
+        '429': {$ref: '#/components/responses/Error'}
+  /api/kus/{id}/mindmap:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getMindmap
+      responses:
+        '200': {description: Mind map or skip, content: {application/json: {schema: {$ref: '#/components/schemas/MindMapPayload'}}}}
+  /api/kus/{id}/ask:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: askLibrarian
+      description: P1. Grounded answer; out-of-book questions get a polite refusal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: {type: string, maxLength: 500}
+      responses:
+        '200':
+          description: Answer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [answer, refused, page_refs, ai_disclosure]
+                properties:
+                  answer: {type: string}
+                  refused: {type: boolean}
+                  page_refs: {type: array, items: {$ref: '#/components/schemas/PageSpan'}}
+                  ai_disclosure: {$ref: '#/components/schemas/AiDisclosure'}
+        '429': {$ref: '#/components/responses/Error'}
+  /api/quizzes/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: getQuiz
+      description: id is a quiz item (qz_*) or a chest (chest_<rid>). Answers are stripped.
+      responses:
+        '200':
+          description: Shuffled quiz
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [attempt_nonce, items]
+                properties:
+                  attempt_nonce: {type: string, format: uuid}
+                  items: {type: array, items: {$ref: '#/components/schemas/QuizItem'}}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/quizzes/{id}/attempts:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: submitQuiz
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/QuizAttemptRequest'}}}
+      responses:
+        '200': {description: Graded, content: {application/json: {schema: {$ref: '#/components/schemas/QuizAttemptResponse'}}}}
+        '409': {$ref: '#/components/responses/Error'}
+  /api/auth/guest:
+    post:
+      operationId: authGuest
+      security: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                device_fingerprint: {type: string}
+      responses:
+        '201': {description: Guest token, content: {application/json: {schema: {$ref: '#/components/schemas/AuthToken'}}}}
+  /api/auth/merge:
+    post:
+      operationId: authMerge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method]
+              properties:
+                method: {type: string, enum: [email, oauth_google, oauth_apple, oauth_microsoft]}
+                email: {type: string, format: email}
+                password: {type: string, writeOnly: true, minLength: 10}
+                oauth_code: {type: string}
+                age_bracket: {type: string, enum: [under_13, 13_to_17, adult]}
+                guardian_consent_token: {type: string}
+      responses:
+        '200': {description: Merged account token, content: {application/json: {schema: {$ref: '#/components/schemas/AuthToken'}}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+  /api/users/me/data:
+    delete:
+      operationId: deleteMyData
+      responses:
+        '202': {description: All data soft-deleted; purged after 30 days}
+  /api/events:
+    post:
+      operationId: ingestAnalytics
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/AnalyticsBatch'}}}
+      responses:
+        '202': {description: Accepted}
+        '400': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    BearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    Id: {name: id, in: path, required: true, schema: {type: string}}
+  responses:
+    Error:
+      description: Sign-styled error
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/SignErrorEnvelope'}
+  schemas:
+    PageSpan: {type: array, items: {type: integer, minimum: 1}, minItems: 2, maxItems: 2}
+    XZ: {type: array, items: {type: integer, minimum: 0}, minItems: 2, maxItems: 2}
+    XYZ: {type: array, items: {type: integer, minimum: 0}, minItems: 3, maxItems: 3}
+    AiDisclosure: {type: string, const: "AI-generated study aid — verify with your source."}
+    ReadingLevel: {type: string, enum: ["8", "5", eli5]}
+    WorldTheme:
+      type: string
+      enum: [classic_overworld, crystal_caves_labs, ruins_and_desert_temples, enchanted_forest, floating_islands, enchanted_forest_science]
+      description: enchanted_forest_science is an alias of enchanted_forest.
+    GateVerdict: {type: string, enum: [pass, fail]}
+    VerifiedClaim:
+      type: object
+      required: [text, page_span]
+      properties:
+        text: {type: string}
+        page_span: {$ref: '#/components/schemas/PageSpan'}
+    GateResults:
+      type: object
+      required: [lexical, meaning_sim, faithfulness, reading_grade]
+      properties:
+        lexical: {$ref: '#/components/schemas/GateVerdict'}
+        meaning_sim: {type: number, minimum: 0, maximum: 1}
+        faithfulness: {$ref: '#/components/schemas/GateVerdict'}
+        reading_grade: {type: number}
+        used_template_fallback: {type: boolean, default: false}
+        qa_flagged: {type: boolean, default: false}
+    KnowledgeUnit:
+      description: PRD 20.2
+      type: object
+      required: [id, document_id, node_id, title, page_span, confidence, levels, analogy, example, connection_hook, claims, gate_results, quiz_ids, mindmap_available]
+      properties:
+        id: {type: string, pattern: '^ku_'}
+        document_id: {type: string}
+        node_id: {type: string}
+        region_id: {type: string}
+        title: {type: string}
+        page_span: {$ref: '#/components/schemas/PageSpan'}
+        confidence: {type: number, minimum: 0, maximum: 1}
+        is_advanced: {type: boolean}
+        levels:
+          type: object
+          required: ["8"]
+          additionalProperties: false
+          properties:
+            "8": {type: string}
+            "5": {type: string}
+            eli5: {type: string}
+        analogy: {type: string}
+        example: {type: string}
+        connection_hook: {type: string}
+        connection_target_ku_id: {type: [string, "null"]}
+        claims: {type: array, minItems: 1, items: {$ref: '#/components/schemas/VerifiedClaim'}}
+        gate_results: {$ref: '#/components/schemas/GateResults'}
+        quiz_ids: {type: array, items: {type: string}}
+        mindmap_available: {type: boolean}
+        ai_disclosure: {$ref: '#/components/schemas/AiDisclosure'}
+    WorldManifest:
+      description: PRD 20.3
+      type: object
+      required: [world_id, document_id, seed, pipeline_version, size, theme, spawn, coverage, regions, placements, validation]
+      properties:
+        world_id: {type: string}
+        document_id: {type: string}
+        seed: {type: string, pattern: '^[0-9a-f]{8}$'}
+        seed_display: {type: string, pattern: '^[0-9A-F]{8}$'}
+        decoration_nonce: {type: integer, minimum: 0}
+        pipeline_version: {type: string}
+        mini_world: {type: boolean}
+        mini_world_notice: {type: [string, "null"]}
+        size:
+          type: object
+          required: [x, z, y]
+          properties:
+            x: {type: integer, minimum: 100, maximum: 256}
+            z: {type: integer, minimum: 100, maximum: 256}
+            y: {type: integer, const: 64}
+        theme: {type: string}
+        spawn:
+          type: object
+          required: [x, y, z, structure]
+          properties:
+            x: {type: integer}
+            y: {type: integer}
+            z: {type: integer}
+            structure: {type: string}
+            document_title: {type: string}
+        coverage: {$ref: '#/components/schemas/CoverageReport'}
+        regions: {type: array, minItems: 1, items: {$ref: '#/components/schemas/RegionManifest'}}
+        placements: {type: array, items: {$ref: '#/components/schemas/Placement'}}
+        validation:
+          type: object
+          required: [min_size_ok, all_kus_placed, all_reachable]
+          properties:
+            min_size_ok: {type: boolean}
+            all_kus_placed: {type: boolean}
+            all_reachable: {type: boolean}
+    CoverageReport:
+      type: object
+      required: [sections_total, covered, exclusions]
+      properties:
+        pages_total: {type: integer, minimum: 1}
+        sections_total: {type: integer, minimum: 0}
+        covered: {type: integer, minimum: 0}
+        banner_text: {type: string}
+        exclusions:
+          type: array
+          items:
+            type: object
+            required: [page_span, reason]
+            properties:
+              page_span: {$ref: '#/components/schemas/PageSpan'}
+              heading: {type: [string, "null"]}
+              reason: {type: string, enum: [cover_or_title_page, blank_page, bibliography_or_references, table_of_contents]}
+    RegionManifest:
+      type: object
+      required: [id, name, chapter_ref, biome, polygon, gate, landmarks, beacon_plaza]
+      properties:
+        id: {type: string, pattern: '^r[0-9]+$'}
+        name: {type: string}
+        signpost_line: {type: string}
+        chapter_ref: {type: string}
+        biome: {type: string}
+        polygon: {type: array, minItems: 3, items: {$ref: '#/components/schemas/XZ'}}
+        gate:
+          type: object
+          required: [type, requires_learned_pct, at]
+          properties:
+            type: {type: string, const: rune_door}
+            requires_learned_pct: {type: integer, enum: [0, 60]}
+            at: {$ref: '#/components/schemas/XZ'}
+        landmarks:
+          type: array
+          items:
+            type: object
+            required: [type, heading_ref, at]
+            properties:
+              type: {type: string, enum: [grove, tower, ruin, lab_bench]}
+              heading_ref: {type: string}
+              at: {$ref: '#/components/schemas/XZ'}
+        beacon_plaza: {$ref: '#/components/schemas/XZ'}
+        streamed_ready: {type: boolean}
+    Placement:
+      oneOf:
+        - type: object
+          required: [ku_id, block, cluster]
+          properties:
+            ku_id: {type: string}
+            block: {type: string, enum: [knowledge_ore, insight_crystal, story_campfire, formula_plinth]}
+            cluster: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/XYZ'}}
+        - type: object
+          required: [type, at]
+          properties:
+            type: {type: string, enum: [quiz_chest, guardian_shrine, chapter_stone, lore_bookshelf]}
+            region: {type: string}
+            at: {$ref: '#/components/schemas/XZ'}
+    RegionDetail:
+      type: object
+      required: [region, kus, chunks]
+      properties:
+        region: {$ref: '#/components/schemas/RegionManifest'}
+        kus: {type: array, items: {$ref: '#/components/schemas/KnowledgeUnit'}}
+        chunks:
+          type: array
+          items:
+            type: object
+            required: [cx, cz, palette, rle_base64]
+            properties:
+              cx: {type: integer}
+              cz: {type: integer}
+              palette: {type: array, items: {type: string}}
+              rle_base64: {type: string, contentEncoding: base64, description: 16x16x64 palette-indexed RLE}
+    MindMapPayload:
+      description: PRD 20.4. Never empty or placeholder.
+      oneOf:
+        - type: object
+          required: [available, center, nodes, edges, depth]
+          properties:
+            available: {const: true}
+            center: {type: string}
+            depth: {type: integer, minimum: 1, maximum: 3}
+            nodes:
+              type: array
+              minItems: 5
+              maxItems: 12
+              items:
+                type: object
+                required: [id, label, style]
+                properties:
+                  id: {type: string}
+                  label: {type: string}
+                  style: {type: string, enum: [grass_block, knowledge_ore, crystal, plinth, sign, book]}
+                  ku_id: {type: string}
+            edges:
+              type: array
+              items:
+                type: object
+                required: [from, to, label]
+                properties:
+                  from: {type: string}
+                  to: {type: string}
+                  label: {type: string}
+                  loops_back: {type: boolean, default: false}
+        - type: object
+          required: [available, reason]
+          additionalProperties: false
+          properties:
+            available: {const: false}
+            reason: {type: string, enum: [fewer_than_3_related_concepts, purely_linear_content, single_isolated_fact, low_extraction_confidence]}
+    QuizItem:
+      description: PRD 20.7. correct_index and explanations are omitted on GET.
+      type: object
+      required: [id, ku_id, question, options, claim_refs]
+      properties:
+        id: {type: string}
+        ku_id: {type: string}
+        question: {type: string}
+        options: {type: array, minItems: 2, maxItems: 4, items: {type: string}}
+        correct_index: {type: integer, minimum: 0, maximum: 3}
+        explanations: {type: array, minItems: 2, maxItems: 4, items: {type: string}}
+        claim_refs:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [page_span]
+            properties:
+              page_span: {$ref: '#/components/schemas/PageSpan'}
+    QuizAnswer:
+      type: object
+      required: [item_id, selected_index]
+      properties:
+        item_id: {type: string}
+        selected_index: {type: integer, minimum: 0}
+    QuizAttemptRequest:
+      type: object
+      required: [world_id, attempt_nonce, answers]
+      properties:
+        world_id: {type: string}
+        attempt_nonce: {type: string, format: uuid}
+        answers: {type: array, minItems: 1, items: {$ref: '#/components/schemas/QuizAnswer'}}
+    QuizAttemptResponse:
+      type: object
+      required: [results, score_pct, xp_awarded, ku_states, progress]
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            required: [item_id, correct, correct_index, explanations]
+            properties:
+              item_id: {type: string}
+              correct: {type: boolean}
+              correct_index: {type: integer}
+              explanations: {type: array, items: {type: string}}
+        score_pct: {type: integer, minimum: 0, maximum: 100}
+        xp_awarded: {type: integer, minimum: 0}
+        ku_states: {type: object, additionalProperties: {$ref: '#/components/schemas/KuState'}}
+        progress: {$ref: '#/components/schemas/PlayerProgress'}
+        new_advancements: {type: array, items: {$ref: '#/components/schemas/AdvancementToast'}}
+    KuState: {type: string, enum: [discovered, learned, mastered]}
+    ToolTier: {type: string, enum: [wooden, stone, iron, diamond]}
+    LearnedKuRecord:
+      type: object
+      required: [state, ku_xp_awarded]
+      properties:
+        state: {$ref: '#/components/schemas/KuState'}
+        ku_xp_awarded: {type: integer, minimum: 0, maximum: 25}
+        rebreak_count: {type: integer, minimum: 0}
+        had_missed_quiz: {type: boolean}
+        last_active_tab: {type: string, enum: [learn, mindmap, quiz]}
+        next_review_due_at: {type: [string, "null"], format: date-time}
+    PlayerProgress:
+      type: object
+      required: [world_id, revision, updated_at, total_xp, level, xp_in_level, xp_for_next_level, tool_tier, kus_learned_count, kus_mastered_count, unlocked_regions, ku_states]
+      properties:
+        world_id: {type: string}
+        revision: {type: integer, minimum: 1}
+        updated_at: {type: string, format: date-time}
+        position: {type: array, items: {type: number}, minItems: 3, maxItems: 3}
+        yaw_pitch: {type: array, items: {type: number}, minItems: 2, maxItems: 2}
+        total_xp: {type: integer, minimum: 0}
+        level: {type: integer, minimum: 1}
+        xp_in_level: {type: integer, minimum: 0}
+        xp_for_next_level: {type: integer, description: 100 * level}
+        tool_tier: {$ref: '#/components/schemas/ToolTier'}
+        kus_learned_count: {type: integer}
+        kus_mastered_count: {type: integer}
+        advancements_earned_count: {type: integer, minimum: 0, maximum: 22}
+        simpler_used_count: {type: integer}
+        mindmaps_viewed_count: {type: integer}
+        consecutive_quiz_correct: {type: integer}
+        streak_days: {type: integer}
+        free_roam: {type: boolean}
+        guardian_passed: {type: boolean}
+        unlocked_regions: {type: array, uniqueItems: true, items: {type: string}}
+        visited_regions: {type: array, uniqueItems: true, items: {type: string}}
+        taught_block_types: {type: object, additionalProperties: {type: array, items: {type: string}}}
+        ku_states: {type: object, additionalProperties: {$ref: '#/components/schemas/LearnedKuRecord'}}
+        placed_blocks: {type: array, items: {$ref: '#/components/schemas/PlacedBlock'}}
+        hotbar: {type: array, minItems: 9, maxItems: 9, items: {type: [string, "null"]}}
+        settings: {type: object}
+    PlacedBlock:
+      type: object
+      required: [block, at]
+      properties:
+        block: {type: string}
+        at: {$ref: '#/components/schemas/XYZ'}
+    GameplayEvent:
+      type: object
+      required: [event_id, type]
+      properties:
+        event_id: {type: string, format: uuid}
+        type: {type: string, enum: [block_broken, block_placed, got_it_clicked, mindmap_viewed, popup_tab_changed, beacon_placed, region_entered, free_roam_toggled, session_heartbeat]}
+        at: {$ref: '#/components/schemas/XYZ'}
+        block: {type: string}
+        ku_id: {type: string}
+        region_id: {type: string}
+        tab: {type: string}
+        value: {type: boolean}
+        local_hour: {type: integer, minimum: 0, maximum: 23}
+    ProgressSyncRequest:
+      type: object
+      required: [base_revision, client_timestamp, events]
+      properties:
+        base_revision: {type: integer, minimum: 0}
+        client_timestamp: {type: string, format: date-time}
+        position: {type: array, items: {type: number}, minItems: 3, maxItems: 3}
+        yaw_pitch: {type: array, items: {type: number}, minItems: 2, maxItems: 2}
+        hotbar: {type: array, minItems: 9, maxItems: 9, items: {type: [string, "null"]}}
+        placed_blocks: {type: array, items: {$ref: '#/components/schemas/PlacedBlock'}}
+        settings: {type: object}
+        events: {type: array, maxItems: 500, items: {$ref: '#/components/schemas/GameplayEvent'}}
+    ProgressSyncResponse:
+      type: object
+      required: [progress, outcomes]
+      properties:
+        progress: {$ref: '#/components/schemas/PlayerProgress'}
+        outcomes:
+          type: array
+          items:
+            type: object
+            required: [event_id, xp_awarded, open_popup]
+            properties:
+              event_id: {type: string}
+              xp_awarded: {type: integer, minimum: 0}
+              open_popup: {type: boolean}
+              popup:
+                type: object
+                properties:
+                  kind: {type: string, enum: [ku, micro_card]}
+                  ref: {type: string}
+              rejected_reason: {type: string}
+        new_advancements: {type: array, items: {$ref: '#/components/schemas/AdvancementToast'}}
+    Advancement:
+      type: object
+      required: [id, slug, name, frame, xp, earned]
+      properties:
+        id: {type: integer, minimum: 1, maximum: 22}
+        slug: {type: string}
+        name: {type: string}
+        frame: {type: string, enum: [task, goal, challenge]}
+        xp: {type: integer}
+        earned: {type: boolean}
+        earned_at: {type: [string, "null"], format: date-time}
+        insight_text: {type: [string, "null"]}
+        insight_ku_ref: {type: [string, "null"]}
+        ai_disclosure: {$ref: '#/components/schemas/AiDisclosure'}
+    AdvancementToast:
+      type: object
+      required: [id, name, frame, xp]
+      properties:
+        id: {type: integer, minimum: 1, maximum: 22}
+        name: {type: string}
+        frame: {type: string, enum: [task, goal, challenge]}
+        xp: {type: integer}
+        insight_text: {type: string}
+    GuardianRequest:
+      oneOf:
+        - type: object
+          required: [action]
+          properties:
+            action: {const: start}
+        - type: object
+          required: [action, attempt_nonce, answers]
+          properties:
+            action: {const: submit}
+            attempt_nonce: {type: string, format: uuid}
+            answers: {type: array, minItems: 10, maxItems: 10, items: {$ref: '#/components/schemas/QuizAnswer'}}
+    GuardianResponse:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [started, passed, failed]}
+        attempt_nonce: {type: string, format: uuid}
+        items: {type: array, minItems: 10, maxItems: 10, items: {$ref: '#/components/schemas/QuizItem'}}
+        correct_count: {type: integer, minimum: 0, maximum: 10}
+        xp_awarded: {type: integer, minimum: 0}
+        remediation_ku_ids: {type: array, maxItems: 2, items: {type: string}}
+        certificate_available: {type: boolean}
+        world_border_gold: {type: boolean}
+        new_advancements: {type: array, items: {$ref: '#/components/schemas/AdvancementToast'}}
+    ExportResponse:
+      type: object
+      required: [url, expires_at, ai_disclosure]
+      properties:
+        url: {type: string, format: uri}
+        expires_at: {type: string, format: date-time}
+        ai_disclosure: {$ref: '#/components/schemas/AiDisclosure'}
+    WorldCard:
+      type: object
+      required: [world_id, document_id, title, theme, seed_display, coverage_pct, mastery_pct, last_played_at, status]
+      properties:
+        world_id: {type: string}
+        document_id: {type: string}
+        title: {type: string}
+        theme: {type: string}
+        seed_display: {type: string, pattern: '^[0-9A-F]{8}$'}
+        coverage_pct: {type: integer, minimum: 0, maximum: 100}
+        mastery_pct: {type: integer, minimum: 0, maximum: 100}
+        last_played_at: {type: string, format: date-time}
+        status: {type: string}
+        source_available: {type: boolean}
+    UploadAccepted:
+      type: object
+      required: [document_id, world_id, events_url]
+      properties:
+        document_id: {type: string}
+        world_id: {type: string}
+        events_url: {type: string}
+    DuplicateUpload:
+      type: object
+      required: [duplicate, existing_document_id, existing_world_id, actions]
+      properties:
+        duplicate: {const: true}
+        existing_document_id: {type: string}
+        existing_world_id: {type: string}
+        actions: {type: array, items: {type: string, enum: [reopen, rebuild]}}
+    AuthToken:
+      type: object
+      required: [access_token, token_type, expires_in, user_id, auth_kind]
+      properties:
+        access_token: {type: string}
+        token_type: {const: Bearer}
+        expires_in: {type: integer}
+        user_id: {type: string, format: uuid}
+        auth_kind: {type: string, enum: [guest, email, oauth_google, oauth_apple, oauth_microsoft]}
+    AnalyticsBatch:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [event_name, occurred_at]
+            properties:
+              event_name: {type: string}
+              occurred_at: {type: string, format: date-time}
+              world_id: {type: string}
+              document_id: {type: string}
+              properties: {type: object}
+    SseEvent:
+      type: object
+      description: Data payload of one SSE frame; see CONTRACTS.md section 4.
+      required: [event_id]
+      properties:
+        event_id: {type: string}
+        stage: {type: integer, minimum: 1, maximum: 11}
+        stage_name: {type: string}
+        role_label: {type: string}
+        progress_pct: {type: integer, minimum: 0, maximum: 100}
+        coverage_ticker: {type: string}
+        tip: {type: string}
+        world_id: {type: string}
+        region_id: {type: string}
+        manifest_url: {type: string}
+        seed_display: {type: string}
+        code: {type: string}
+        sign_title: {type: string}
+        sign_body: {type: string}
+        retryable: {type: boolean}
+        spawn_playable: {type: boolean}
+    SignErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, http_status, sign_title, sign_body, retryable, trace_id]
+          properties:
+            code: {type: string}
+            http_status: {type: integer}
+            sign_title: {type: string}
+            sign_body: {type: string}
+            retryable: {type: boolean}
+            suggested_action: {type: [string, "null"]}
+            trace_id: {type: string}

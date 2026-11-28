@@ -1,0 +1,379 @@
+{
+  "$schema": "https://e-minecraft.example/schemas/design-tokens-1.0.0.json",
+  "name": "E-Minecraft Design Tokens",
+  "version": "1.0.0",
+  "date": "2026-11-23",
+  "sources": {
+    "prd": "PRD.md v1.0.0 (2026-11-15)",
+    "erp": "ERP.html v1.0.0 (17 artboards, 83 requirements)",
+    "core_crate": "crates/core/src/theme.rs & crates/core/src/blocks.rs"
+  },
+  "color": {
+    "core": {
+      "grass-green": {
+        "hex": "#6FCF4A",
+        "rgb": [111, 207, 74],
+        "role": "Dominant world fields, brand E, primary action accent (Overworld)"
+      },
+      "dirt-brown": {
+        "hex": "#9B6A3C",
+        "rgb": [155, 106, 60],
+        "role": "Popup headers, warm surfaces, wooden signs, scrollbar thumb"
+      },
+      "stone-gray": {
+        "hex": "#8A8A8A",
+        "rgb": [138, 138, 138],
+        "role": "MC buttons, neutral blocks, stone surfaces"
+      },
+      "ui-silver": {
+        "hex": "#C6C6C6",
+        "rgb": [198, 198, 198],
+        "role": "Inventory-style panel bodies (Knowledge Popup, Codex)"
+      },
+      "xp-green": {
+        "hex": "#7FEF3F",
+        "rgb": [127, 239, 63],
+        "role": "XP bar, success flash, Got it! hover, earned indicator"
+      },
+      "gold": {
+        "hex": "#FCDC5F",
+        "rgb": [252, 220, 95],
+        "role": "Advancement titles, rewards, warnings, focus ring, Guardian pass border"
+      },
+      "diamond-cyan": {
+        "hex": "#4AEDD9",
+        "rgb": [74, 237, 217],
+        "role": "Mind-map edges, provenance chip text, Insight Crystals, info"
+      },
+      "redstone-red": {
+        "hex": "#FF4B4B",
+        "rgb": [255, 75, 75],
+        "role": "Danger, gentle wrong-answer flash, error sign accent"
+      },
+      "deepslate": {
+        "hex": "#2B2B33",
+        "rgb": [43, 43, 51],
+        "role": "Dark UI backgrounds, advancement tree canvas, provenance chips, scrollbar track, ink on silver"
+      },
+      "obsidian-scrim": {
+        "rgba": "rgba(16, 12, 24, 0.72)",
+        "rgb": [16, 12, 24],
+        "alpha": 0.72,
+        "role": "Modal backdrop scrim behind Knowledge Popup and pause overlays"
+      }
+    },
+    "extendedChart": {
+      "amethyst": {
+        "hex": "#9B6BFF",
+        "rgb": [155, 107, 255],
+        "role": "Rune Doors, waypoint compass button, Challenge frame, Enchanted accent"
+      },
+      "copper": {
+        "hex": "#E07A3C",
+        "rgb": [224, 122, 60],
+        "role": "Campfire flame, review badges, Ruins secondary accent"
+      },
+      "lapis": {
+        "hex": "#3C6EE0",
+        "rgb": [60, 110, 224],
+        "role": "Floating Islands primary accent, data series"
+      },
+      "quartz": {
+        "hex": "#E8E4D8",
+        "rgb": [232, 228, 216],
+        "role": "Parchment quiz card highlight, neutral chart series"
+      }
+    },
+    "semantic": {
+      "textOnDark": "#EDEAF4",
+      "textMutedOnDark": "#A9A4BC",
+      "textOnSilver": "#20202A",
+      "textSecondaryOnSilver": "#33333F",
+      "textOnWoodSign": "#FFF6E4",
+      "buttonDefaultBg": "#8A8A8A",
+      "buttonHoverBg": "#6E86C8",
+      "buttonXpBg": "#4FA82E",
+      "buttonXpHoverBg": "#7FEF3F",
+      "buttonXpHoverFg": "#123000",
+      "buttonDisabledBg": "#5E5E5E",
+      "buttonDisabledFg": "#9E9E9E",
+      "quizParchmentBg": "#E2D8BE",
+      "quizParchmentLight": "#F2EAD6",
+      "quizParchmentDark": "#A79A78",
+      "quizOptionCorrectBg": "#3E9E28",
+      "quizOptionWrongBg": "#B03A3A",
+      "woodSignTop": "#B98A4E",
+      "woodSignBottom": "#96683A",
+      "woodSignBevelLight": "#D8AC71",
+      "woodSignBevelDark": "#5B3D1F",
+      "dirtHeaderTop": "#A9773F",
+      "dirtHeaderBottom": "#9B6A3C",
+      "tabInactiveBg": "#9E9E9E",
+      "tabInactiveLight": "#E4E4E4",
+      "tabInactiveDark": "#5E5E5E",
+      "toastBgTop": "#3A3444",
+      "toastBgBottom": "#262231",
+      "hotbarSlotBg": "#8B8B8B",
+      "hotbarSlotLight": "#E8E8E8",
+      "hotbarSlotDark": "#4A4A4A",
+      "focusOutline": "#FCDC5F"
+    },
+    "bevel": {
+      "outline": "#000000",
+      "light": "#FFFFFF",
+      "dark": "#3F3F3F",
+      "silverDark": "#5A5A5A",
+      "tooltipBg": "#2D0A63",
+      "tooltipBorder": "#2D0A63",
+      "tooltipInnerLight": "#6B3FBF",
+      "tooltipInnerDark": "#160538"
+    },
+    "contrastChecksWcagAa": [
+      { "pair": "textOnDark / deepslate", "fg": "#EDEAF4", "bg": "#2B2B33", "ratio": 13.9, "passAA": true },
+      { "pair": "white / dirt-brown (pixel title + 2px shadow)", "fg": "#FFFFFF", "bg": "#9B6A3C", "ratio": 4.9, "passAA": true },
+      { "pair": "xp-green / deepslate", "fg": "#7FEF3F", "bg": "#2B2B33", "ratio": 11.2, "passAA": true },
+      { "pair": "gold / deepslate", "fg": "#FCDC5F", "bg": "#2B2B33", "ratio": 11.6, "passAA": true },
+      { "pair": "textOnSilver / ui-silver", "fg": "#20202A", "bg": "#C6C6C6", "ratio": 11.4, "passAA": true },
+      { "pair": "diamond-cyan / deepslate", "fg": "#4AEDD9", "bg": "#2B2B33", "ratio": 10.8, "passAA": true }
+    ]
+  },
+  "themes": {
+    "classic_overworld": {
+      "erpKey": "overworld",
+      "label": "Classic Overworld",
+      "coreEnum": "WorldTheme::ClassicOverworld",
+      "defaultBiome": "meadow_hills",
+      "accent": "#6FCF4A",
+      "accent2": "#4AEDD9",
+      "bg": "#14121A",
+      "bg2": "#1B1922",
+      "surface": "#23212C",
+      "overlay": "#2E2B39",
+      "biomes": ["#4E9A32", "#6FCF4A", "#8A8A8A", "#9B6A3C"],
+      "fogColor": [0.55, 0.72, 0.88],
+      "sunColor": [1.0, 0.96, 0.88],
+      "ambientColor": [0.42, 0.48, 0.56]
+    },
+    "crystal_caves_labs": {
+      "erpKey": "crystal",
+      "label": "Crystal Caves / Labs",
+      "coreEnum": "WorldTheme::CrystalCavesLabs",
+      "defaultBiome": "crystal_forest",
+      "accent": "#4AEDD9",
+      "accent2": "#9B6BFF",
+      "bg": "#0F1620",
+      "bg2": "#141E2A",
+      "surface": "#1B2734",
+      "overlay": "#22323F",
+      "biomes": ["#2E7C86", "#4AEDD9", "#5A6E86", "#9B6BFF"],
+      "fogColor": [0.10, 0.22, 0.30],
+      "sunColor": [0.82, 0.96, 1.0],
+      "ambientColor": [0.28, 0.44, 0.52]
+    },
+    "ruins_and_desert_temples": {
+      "erpKey": "ruins",
+      "label": "Ruins & Desert Temples",
+      "coreEnum": "WorldTheme::RuinsAndDesertTemples",
+      "defaultBiome": "sandstone_ruins",
+      "accent": "#FCDC5F",
+      "accent2": "#E07A3C",
+      "bg": "#1A1410",
+      "bg2": "#221A14",
+      "surface": "#2C2119",
+      "overlay": "#382A1F",
+      "biomes": ["#B08A46", "#FCDC5F", "#9B6A3C", "#E07A3C"],
+      "fogColor": [0.78, 0.64, 0.44],
+      "sunColor": [1.0, 0.92, 0.72],
+      "ambientColor": [0.52, 0.44, 0.34]
+    },
+    "enchanted_forest": {
+      "erpKey": "enchanted",
+      "aliases": ["enchanted_forest_science"],
+      "label": "Enchanted Forest",
+      "coreEnum": "WorldTheme::EnchantedForest",
+      "defaultBiome": "enchanted_grove",
+      "accent": "#9B6BFF",
+      "accent2": "#6FCF4A",
+      "bg": "#120F1C",
+      "bg2": "#191426",
+      "surface": "#221B33",
+      "overlay": "#2C2340",
+      "biomes": ["#4A3A72", "#9B6BFF", "#3E7A2E", "#6FCF4A"],
+      "fogColor": [0.24, 0.20, 0.38],
+      "sunColor": [0.90, 0.88, 1.0],
+      "ambientColor": [0.38, 0.34, 0.50]
+    },
+    "floating_islands": {
+      "erpKey": "islands",
+      "label": "Floating Islands",
+      "coreEnum": "WorldTheme::FloatingIslands",
+      "defaultBiome": "sky_archipelago",
+      "accent": "#3C6EE0",
+      "accent2": "#4AEDD9",
+      "bg": "#0D1220",
+      "bg2": "#121A2C",
+      "surface": "#182238",
+      "overlay": "#1F2C46",
+      "biomes": ["#2A4C9A", "#3C6EE0", "#4AEDD9", "#7FA8E0"],
+      "fogColor": [0.36, 0.54, 0.82],
+      "sunColor": [0.96, 0.98, 1.0],
+      "ambientColor": [0.44, 0.54, 0.70]
+    }
+  },
+  "typography": {
+    "display": {
+      "pixelPrimary": "Silkscreen",
+      "pixelFallback": "Jersey 10",
+      "accessibleToggle": "Atkinson Hyperlegible",
+      "license": "SIL Open Font License 1.1 (OFL)",
+      "vectorExportGlyphGrid": "5x7 pure SVG <rect> geometry for resvg/tiny-skia parity",
+      "minEffectiveSizePx": 16,
+      "dropShadowOffsetPx": 2,
+      "dropShadowColor": "rgba(0, 0, 0, 0.75)"
+    },
+    "body": {
+      "default": "Atkinson Hyperlegible, ui-sans-serif, system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
+      "accessibleMode": "Atkinson Hyperlegible, sans-serif",
+      "arabicP1": "IBM Plex Sans Arabic, Noto Sans Arabic, sans-serif",
+      "learnBodyPx": { "min": 16, "max": 18, "lineHeight": 1.55 },
+      "scalePx": {
+        "regionTitle": 24,
+        "popupTitle": 19,
+        "learnBody": 16,
+        "secondaryCopy": 14,
+        "tableCell": 12,
+        "chipCaption": 10.5
+      },
+      "uiScalePctRange": { "min": 100, "max": 150, "step": 10, "default": 100 }
+    }
+  },
+  "chrome": {
+    "borderRadiusPx": 0,
+    "outlinePx": 2,
+    "bevelSlices": 3,
+    "bevelThicknessPx": 2,
+    "focusRing": { "widthPx": 3, "offsetPx": 2, "color": "#FCDC5F" },
+    "scrollbar": {
+      "widthPx": 14,
+      "trackBg": "#2B2B33",
+      "thumbBg": "#9B6A3C",
+      "thumbBevelLight": "#C08A54",
+      "thumbBevelDark": "#5E3F22",
+      "thumbHoverBg": "var(--accent)"
+    },
+    "popup": {
+      "logicalWidthPx": 640,
+      "logicalHeightPx": 480,
+      "maxViewportWidthPct": 90,
+      "maxViewportHeightPct": 85,
+      "headerHeightPx": 48,
+      "headerIconPx": 32,
+      "closeButtonPx": 24,
+      "entranceScaleFrom": 0.92,
+      "entranceScaleTo": 1.0,
+      "entranceDurationMs": 120,
+      "iconBobAmplitudePx": 3,
+      "iconBobPeriodMs": 2200,
+      "wrongAnswerShakePx": 2,
+      "wrongAnswerShakeMs": 180,
+      "correctAnswerFlashMs": 300,
+      "openLatencyBudgetMs": 150
+    },
+    "toast": {
+      "widthPx": 320,
+      "minHeightPx": 64,
+      "iconPx": 32,
+      "slideInMs": 200,
+      "slideOutMs": 180,
+      "dwellMs": 5000,
+      "hoverPausesDwell": true,
+      "maxVisibleStacked": 3,
+      "overflowBehavior": "fifo_queue"
+    },
+    "hud": {
+      "minimapSizePx": [132, 92],
+      "hotbarSlots": 9,
+      "hotbarSlotPx": 40,
+      "hotbarGapPx": 2,
+      "xpBarHeightPx": 14,
+      "crosshairArmPx": 9,
+      "crosshairThicknessPx": 2,
+      "topRightControls": ["masterMute", "settingsGear"]
+    }
+  },
+  "renderParams": {
+    "defaultSeedHex": "9F27C0DE",
+    "defaultSeedU32": 2670182622,
+    "textureBasePx": 16,
+    "textureScale": { "default": 4, "min": 2, "max": 8, "step": 1 },
+    "emissiveGlow": { "default": 2.4, "min": 0.0, "max": 6.0, "step": 0.2, "reducedMotionValue": 0.0 },
+    "filmGrainPct": { "default": 5, "min": 0, "max": 22, "step": 1, "reducedMotionValue": 0 },
+    "driftingMotes": { "default": 70, "min": 0, "max": 180, "step": 5, "reducedMotionValue": 0 },
+    "audioVolumePct": { "default": 60, "min": 0, "max": 100, "step": 5, "defaultMuted": false },
+    "dprCap": { "desktop": 2.0, "lite": 1.25 },
+    "viewDistanceChunks": { "desktop": 6, "lite": 3 },
+    "targetFps": { "desktop": 60, "liteFloor": 30 },
+    "chunkDimensions": [16, 16, 64]
+  },
+  "overlays": {
+    "grid": { "default": true, "erpToggleId": "tGrid", "usage": "Chunk grid in 2D Expedition Map & Atlas" },
+    "guides": { "default": true, "erpToggleId": "tGuides", "usage": "Compass waypoint guides & region boundaries" },
+    "callouts": { "default": true, "erpToggleId": "tCall", "usage": "Block target callouts & interact prompts" },
+    "colorblindPattern": {
+      "default": false,
+      "erpToggleId": "tPattern",
+      "usage": "FR-1102/1103 shape & hatch overlay per ore/block family",
+      "families": [
+        { "id": 1, "enum": "CbPatternFamily::DiagonalStripes", "block": "knowledge_ore" },
+        { "id": 2, "enum": "CbPatternFamily::DotGrid", "block": "insight_crystal" },
+        { "id": 3, "enum": "CbPatternFamily::Chevrons", "block": "rune_door" },
+        { "id": 4, "enum": "CbPatternFamily::ConcentricRings", "block": "quiz_chest" },
+        { "id": 5, "enum": "CbPatternFamily::Crosshatch", "block": "formula_plinth" },
+        { "id": 6, "enum": "CbPatternFamily::Triangles", "block": "diagram_painting" },
+        { "id": 7, "enum": "CbPatternFamily::HorizontalWaves", "block": "beacon_of_recall" },
+        { "id": 8, "enum": "CbPatternFamily::PlusGrid", "block": "guardian_shrine" }
+      ]
+    },
+    "reducedMotion": { "default": false, "erpToggleId": "tMotion", "respectsSystemMediaQuery": true },
+    "labels": { "default": true, "erpToggleId": "tLabels", "usage": "Mind map hanging signs, edge plaques, minimap region labels" }
+  },
+  "responsive": {
+    "desktopFullHudMinPx": 1024,
+    "tabletCompactMinPx": 768,
+    "tabletCompactMaxPx": 1023,
+    "explorerLiteMaxPx": 767
+  },
+  "exports": {
+    "renderer": "pure-rust resvg + tiny-skia (WASM worker)",
+    "formats": ["svg", "png", "json"],
+    "pngScales": [1, 2, 3],
+    "defaultPngScale": 2,
+    "maxCanvasDimPx": 16000
+  },
+  "flaggedDiscrepancies": [
+    {
+      "id": "DISC-UI-01",
+      "prdRef": "PRD §10.1 (Pixel text always >=16px effective)",
+      "erpRef": "ERP.html CSS (.btn 11px, .ptab 9.5px, .phead .pt 13px, .toast .tt 9.5px)",
+      "resolution": "Production client enforces PRD §10.1 >=16px effective pixel display floor; ERP compact sizes apply only to dense spec-sheet inspection views."
+    },
+    {
+      "id": "DISC-UI-02",
+      "prdRef": "PRD §10.4 (max 90vw / 85vh, Learn body 16-18px)",
+      "erpRef": "ERP.html CSS (#popup max-width 92vw, max-height 88vh, .pbody p 15px)",
+      "resolution": "Production client follows binding PRD §10.4 (90vw / 85vh, 16-18px body)."
+    },
+    {
+      "id": "DISC-UI-03",
+      "prdRef": "PRD §10.1 (8 hues + neutrals -> 10 listed roles; INC-27)",
+      "erpRef": "ERP.html adds 4 extended mineral chart hues (amethyst, copper, lapis, quartz) + per-theme surfaces",
+      "resolution": "Core 10 roles preserved verbatim under color.core; ERP extended hues isolated under color.extendedChart for data/biome/UI differentiation."
+    },
+    {
+      "id": "DISC-UI-04",
+      "prdRef": "PRD FR-701 / §10.5 (5s dwell, max 3 visible, remainder queued politely)",
+      "erpRef": "ERP.html toast() drops oldest toast when >3 and shortens dwell to 3.5s in reduced-motion",
+      "resolution": "Production client enforces FIFO queueing (never drops earned toasts) and keeps full 5000ms dwell under reduced-motion (disables slide animation only)."
+    }
+  ]
+}

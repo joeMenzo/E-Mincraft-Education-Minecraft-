@@ -1,0 +1,27 @@
+# Build artifacts
+/target
+target/
+/dist
+dist/
+crates/client-app/dist/
+**/*.rs.bk
+
+# Secrets & environment files (never commit real secrets)
+.env
+.env.*
+!.env.example
+
+# User uploads, scratch files & logs
+uploads/
+*.log
+*.tmp
+
+# Local agent / editor directories
+.freebuff/
+.vscode/
+.idea/
+*.swp
+*.swo
+*.pdb
+.DS_Store
+Thumbs.db

@@ -1,0 +1,2245 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="overworld">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>E-MINECRAFT — Design File v1.0.0</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --grass:#6FCF4A; --dirt:#9B6A3C; --stone:#8A8A8A; --silver:#C6C6C6;
+  --xp:#7FEF3F; --gold:#FCDC5F; --cyan:#4AEDD9; --red:#FF4B4B;
+  --deep:#2B2B33; --scrim:rgba(16,12,24,.72);
+  --amethyst:#9B6BFF; --copper:#E07A3C; --lapis:#3C6EE0; --quartz:#E8E4D8;
+  --bg:#14121A; --bg2:#1B1922; --surface:#23212C; --overlay:#2E2B39;
+  --line:#000; --bl:#FFFFFF; --bd:#3F3F3F; --tip:#2D0A63;
+  --text:#EDEAF4; --dim:#A9A4BC; --accent:var(--grass); --accent2:var(--cyan);
+  --ui:'Atkinson Hyperlegible',ui-sans-serif,system-ui,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  --px:'Silkscreen','Courier New',monospace;
+  --grain:.05; --top:56px; --status:30px; --left:250px; --right:306px;
+}
+html[data-theme="crystal"]{ --accent:#4AEDD9; --accent2:#9B6BFF; --bg:#0F1620; --bg2:#141E2A; --surface:#1B2734; --overlay:#22323F; }
+html[data-theme="ruins"]{ --accent:#FCDC5F; --accent2:#E07A3C; --bg:#1A1410; --bg2:#221A14; --surface:#2C2119; --overlay:#382A1F; }
+html[data-theme="enchanted"]{ --accent:#9B6BFF; --accent2:#6FCF4A; --bg:#120F1C; --bg2:#191426; --surface:#221B33; --overlay:#2C2340; }
+html[data-theme="islands"]{ --accent:#3C6EE0; --accent2:#4AEDD9; --bg:#0D1220; --bg2:#121A2C; --surface:#182238; --overlay:#1F2C46; }
+
+*{box-sizing:border-box;border-radius:0!important}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--text);font-family:var(--ui);
+  overflow:hidden;-webkit-font-smoothing:antialiased;
+}
+body::before{
+  content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(900px 620px at 12% -8%, color-mix(in srgb,var(--accent) 20%, transparent), transparent 62%),
+    radial-gradient(760px 560px at 92% 4%, color-mix(in srgb,var(--accent2) 16%, transparent), transparent 60%),
+    radial-gradient(1100px 800px at 60% 110%, color-mix(in srgb,var(--amethyst) 14%, transparent), transparent 65%),
+    linear-gradient(160deg,var(--bg) 0%,var(--bg2) 55%,var(--bg) 100%);
+  animation:drift 34s ease-in-out infinite alternate;
+}
+@keyframes drift{from{background-position:0 0,0 0,0 0,0 0}to{background-position:40px -30px,-50px 20px,30px -40px,0 0}}
+body::after{
+  content:"";position:fixed;inset:0;z-index:9998;pointer-events:none;opacity:var(--grain);
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='.55'/></svg>");
+  mix-blend-mode:overlay;
+}
+#motes{position:fixed;inset:0;z-index:1;pointer-events:none}
+
+/* ---------- chrome grammar ---------- */
+.pan{background:var(--surface);box-shadow:inset 2px 2px 0 rgba(255,255,255,.14),inset -2px -2px 0 rgba(0,0,0,.55),0 0 0 2px #000}
+.btn{
+  font-family:var(--px);font-size:11px;letter-spacing:.5px;color:#fff;background:var(--stone);
+  padding:9px 12px;cursor:pointer;border:0;text-shadow:2px 2px 0 rgba(0,0,0,.6);
+  box-shadow:inset 2px 2px 0 var(--bl),inset -2px -2px 0 var(--bd),0 0 0 2px #000;
+  transition:background .09s linear,transform .06s linear;
+}
+.btn:hover{background:#6E86C8;color:#fff}
+.btn:active{box-shadow:inset -2px -2px 0 var(--bl),inset 2px 2px 0 var(--bd),0 0 0 2px #000;transform:translateY(1px)}
+.btn:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.btn.pri{background:var(--accent);color:#10240A;text-shadow:1px 1px 0 rgba(255,255,255,.35)}
+.btn.pri:hover{background:#8CE86A;color:#0E2007}
+.btn.gold{background:var(--gold);color:#3A2A00;text-shadow:1px 1px 0 rgba(255,255,255,.35)}
+.btn.sm{font-size:9px;padding:6px 8px}
+.btn.wide{width:100%;display:block}
+.btn[aria-pressed="true"]{background:var(--accent);color:#0E2007}
+
+/* ---------- scrollbars in the artifact's own language ---------- */
+*{scrollbar-width:thin;scrollbar-color:var(--dirt) var(--deep)}
+::-webkit-scrollbar{width:14px;height:14px}
+::-webkit-scrollbar-track{background:var(--deep);box-shadow:inset 2px 2px 0 rgba(0,0,0,.6),inset -2px -2px 0 rgba(255,255,255,.07)}
+::-webkit-scrollbar-thumb{background:var(--dirt);box-shadow:inset 2px 2px 0 #C08A54,inset -2px -2px 0 #5E3F22,0 0 0 2px #000}
+::-webkit-scrollbar-thumb:hover{background:var(--accent);box-shadow:inset 2px 2px 0 #B6F79A,inset -2px -2px 0 #35701E,0 0 0 2px #000}
+::-webkit-scrollbar-corner{background:var(--deep)}
+
+/* ---------- topbar ---------- */
+#top{
+  position:fixed;top:0;left:0;right:0;height:var(--top);z-index:60;display:flex;align-items:center;gap:14px;
+  padding:0 12px;background:linear-gradient(180deg,#3A2A1C,#2A1E14);
+  box-shadow:inset 0 2px 0 rgba(255,255,255,.16),inset 0 -2px 0 rgba(0,0,0,.6),0 2px 0 #000,0 10px 26px rgba(0,0,0,.5);
+}
+#top .mark{width:34px;height:34px;flex:0 0 auto;image-rendering:pixelated}
+#top h1{font-family:var(--px);font-size:14px;margin:0;letter-spacing:1px;text-shadow:2px 2px 0 #000;white-space:nowrap}
+#top h1 em{color:var(--accent);font-style:normal}
+#top .sub{font-size:11px;color:#E4D6C2;opacity:.85;white-space:nowrap}
+#top .grow{flex:1}
+.stat{font-family:var(--px);font-size:9px;color:#F2E7D6;background:rgba(0,0,0,.34);padding:6px 8px;box-shadow:inset 0 0 0 2px rgba(0,0,0,.55);white-space:nowrap}
+.stat b{color:var(--gold)}
+.icobtn{width:38px;height:38px;display:grid;place-items:center;font-size:17px;background:var(--stone);cursor:pointer;border:0;
+  box-shadow:inset 2px 2px 0 var(--bl),inset -2px -2px 0 var(--bd),0 0 0 2px #000}
+.icobtn:hover{background:#6E86C8}
+.icobtn:active{box-shadow:inset -2px -2px 0 var(--bl),inset 2px 2px 0 var(--bd),0 0 0 2px #000}
+.drawer-t{display:none}
+
+/* ---------- rails ---------- */
+aside{position:fixed;top:var(--top);bottom:var(--status);z-index:50;background:var(--bg2);overflow-y:auto;overflow-x:hidden;
+  box-shadow:inset -2px 0 0 rgba(0,0,0,.6),inset 2px 2px 0 rgba(255,255,255,.06)}
+#left{left:0;width:var(--left);padding:12px 10px 20px}
+#right{right:0;width:var(--right);padding:12px 12px 24px;box-shadow:inset 2px 0 0 rgba(0,0,0,.6),inset -2px -2px 0 rgba(255,255,255,.05)}
+.rail-h{font-family:var(--px);font-size:10px;color:var(--gold);letter-spacing:1px;margin:2px 0 10px;text-shadow:2px 2px 0 #000;
+  display:flex;align-items:center;gap:8px}
+.rail-h::after{content:"";flex:1;height:2px;background:linear-gradient(90deg,var(--dirt),transparent)}
+.navitem{display:flex;gap:8px;align-items:center;width:100%;text-align:left;background:transparent;border:0;color:var(--dim);
+  padding:7px 8px;cursor:pointer;font-family:var(--ui);font-size:12px;transition:.12s}
+.navitem .n{font-family:var(--px);font-size:9px;color:var(--accent);min-width:42px}
+.navitem:hover{background:rgba(255,255,255,.07);color:#fff}
+.navitem[aria-current="true"]{background:color-mix(in srgb,var(--accent) 20%,transparent);color:#fff;box-shadow:inset 3px 0 0 var(--accent)}
+.navitem .dot{width:8px;height:8px;background:var(--stone);flex:0 0 auto}
+.navitem[aria-current="true"] .dot{background:var(--gold)}
+
+.ctl{margin:0 0 13px}
+.ctl label{display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;color:var(--dim);margin-bottom:5px;gap:8px}
+.ctl label b{font-family:var(--px);font-size:10px;color:var(--accent);text-shadow:1px 1px 0 #000}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:14px;background:var(--deep);cursor:pointer;
+  box-shadow:inset 2px 2px 0 rgba(0,0,0,.7),inset -2px -2px 0 rgba(255,255,255,.08),0 0 0 2px #000}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:20px;background:var(--dirt);
+  box-shadow:inset 2px 2px 0 #C89158,inset -2px -2px 0 #5C3D21,0 0 0 2px #000}
+input[type=range]:hover::-webkit-slider-thumb{background:var(--accent);box-shadow:inset 2px 2px 0 #B6F79A,inset -2px -2px 0 #35701E,0 0 0 2px #000}
+input[type=range]::-moz-range-thumb{border:0;width:16px;height:20px;background:var(--dirt);box-shadow:inset 2px 2px 0 #C89158,inset -2px -2px 0 #5C3D21,0 0 0 2px #000}
+input[type=range]:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+select{width:100%;font-family:var(--ui);font-size:12px;color:#fff;background:var(--overlay);padding:8px;border:0;cursor:pointer;
+  box-shadow:inset 2px 2px 0 rgba(255,255,255,.13),inset -2px -2px 0 rgba(0,0,0,.6),0 0 0 2px #000}
+select:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.toggles{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tg{font-family:var(--px);font-size:8.5px;padding:8px 6px;background:var(--overlay);color:var(--dim);cursor:pointer;border:0;text-align:left;
+  box-shadow:inset 2px 2px 0 rgba(255,255,255,.1),inset -2px -2px 0 rgba(0,0,0,.6),0 0 0 2px #000;display:flex;align-items:center;gap:6px}
+.tg::before{content:"";width:9px;height:9px;background:#4A4756;box-shadow:0 0 0 2px #000;flex:0 0 auto}
+.tg[aria-pressed="true"]{color:#fff;background:color-mix(in srgb,var(--accent) 24%,var(--overlay))}
+.tg[aria-pressed="true"]::before{background:var(--xp)}
+.tg:hover{background:#3A3648}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.hint{font-size:10.5px;color:#8E88A2;line-height:1.45;margin:6px 0 0}
+
+/* session panel */
+#session{margin-top:14px;padding:10px;background:var(--surface);box-shadow:inset 2px 2px 0 rgba(255,255,255,.1),inset -2px -2px 0 rgba(0,0,0,.6),0 0 0 2px #000}
+.xpbar{height:12px;background:#161420;box-shadow:inset 0 0 0 2px #000;position:relative;overflow:hidden;margin:6px 0}
+.xpbar i{display:block;height:100%;background:linear-gradient(180deg,#B6FF7A,var(--xp));transition:width .45s cubic-bezier(.2,.9,.25,1)}
+.srow{display:flex;justify-content:space-between;font-size:11px;color:var(--dim);padding:2px 0}
+.srow b{color:#fff;font-family:var(--px);font-size:10px}
+
+/* ---------- workspace ---------- */
+#work{position:fixed;top:var(--top);left:var(--left);right:var(--right);bottom:var(--status);z-index:10;overflow:auto;padding:26px 0 90px}
+#wrap{position:relative;margin:0 auto}
+#sheet{position:absolute;top:0;left:0;transform-origin:0 0}
+.ab{position:absolute;background:var(--deep);box-shadow:0 0 0 2px #000,0 26px 60px rgba(0,0,0,.55);transition:box-shadow .2s}
+.ab:hover{box-shadow:0 0 0 2px #000,0 0 0 4px color-mix(in srgb,var(--accent) 60%,transparent),0 26px 60px rgba(0,0,0,.6)}
+.ab svg{display:block;width:100%;height:100%}
+.ab .badge{position:absolute;top:-24px;left:0;font-family:var(--px);font-size:10px;color:var(--dim);letter-spacing:1px}
+.ab .badge b{color:var(--accent)}
+.ab .tools{position:absolute;top:-26px;right:0;display:flex;gap:5px;opacity:0;transition:.15s}
+.ab:hover .tools,.ab:focus-within .tools{opacity:1}
+[data-ku],[data-block],[data-adv],[data-node]{cursor:pointer}
+[data-ku]:hover,[data-block]:hover,[data-adv]:hover{filter:brightness(1.22)}
+.emis{animation:pulse 3.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:.85}50%{opacity:1}}
+html[data-motion="off"] .emis{animation:none}
+html[data-motion="off"] body::before{animation:none}
+
+/* ---------- status ---------- */
+#status{position:fixed;left:0;right:0;bottom:0;height:var(--status);z-index:60;display:flex;align-items:center;gap:14px;padding:0 12px;
+  background:#100E16;box-shadow:inset 0 2px 0 rgba(255,255,255,.07),0 -2px 0 #000;font-family:var(--px);font-size:9px;color:#8E88A2}
+#status b{color:var(--accent)}
+#status .save{color:var(--xp)}
+#status .grow{flex:1}
+
+/* ---------- toasts ---------- */
+#toasts{position:fixed;top:calc(var(--top) + 12px);right:calc(var(--right) + 14px);z-index:9000;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.toast{width:320px;min-height:64px;display:flex;gap:10px;align-items:center;padding:8px 10px;pointer-events:auto;cursor:pointer;
+  background:linear-gradient(180deg,#3A3444,#262231);box-shadow:inset 2px 2px 0 rgba(255,255,255,.16),inset -2px -2px 0 rgba(0,0,0,.65),0 0 0 2px #000,0 12px 30px rgba(0,0,0,.55);
+  animation:tin .2s cubic-bezier(.2,.9,.25,1)}
+@keyframes tin{from{transform:translateX(340px)}to{transform:translateX(0)}}
+.toast.out{animation:tout .18s ease-in forwards}
+@keyframes tout{to{transform:translateX(340px);opacity:0}}
+.toast .ic{width:32px;height:32px;flex:0 0 auto;image-rendering:pixelated}
+.toast .tt{font-family:var(--px);font-size:9.5px;color:var(--gold);text-shadow:2px 2px 0 #000}
+.toast .tn{font-size:13px;color:#fff;margin-top:3px;font-weight:700}
+.toast .td{font-size:11px;color:var(--dim);margin-top:2px}
+html[data-motion="off"] .toast{animation:none}
+
+/* ---------- popup (FR-501…507) ---------- */
+#scrim{position:fixed;inset:0;z-index:9500;background:var(--scrim);display:none;place-items:center;padding:16px;backdrop-filter:blur(2px)}
+#scrim.on{display:grid}
+#popup{width:640px;max-width:92vw;max-height:88vh;display:flex;flex-direction:column;background:var(--silver);
+  box-shadow:inset 2px 2px 0 #fff,inset -2px -2px 0 #5A5A5A,0 0 0 2px #000,0 30px 80px rgba(0,0,0,.7);
+  animation:pop .12s cubic-bezier(.2,.9,.25,1)}
+@keyframes pop{from{transform:scale(.92);opacity:.4}to{transform:scale(1);opacity:1}}
+html[data-motion="off"] #popup{animation:none}
+.phead{height:48px;flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:0 8px;
+  background:linear-gradient(180deg,#A9773F,var(--dirt));box-shadow:inset 0 2px 0 rgba(255,255,255,.24),inset 0 -2px 0 rgba(0,0,0,.45)}
+.phead .bi{width:32px;height:32px;image-rendering:pixelated;animation:bob 2.2s ease-in-out infinite}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+html[data-motion="off"] .phead .bi{animation:none}
+.phead .pt{flex:1;font-family:var(--px);font-size:13px;color:#fff;text-shadow:2px 2px 0 rgba(0,0,0,.75);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.px-btn{width:26px;height:26px;background:var(--stone);border:0;color:#fff;cursor:pointer;font-size:14px;line-height:1;
+  box-shadow:inset 2px 2px 0 #fff,inset -2px -2px 0 var(--bd),0 0 0 2px #000}
+.px-btn:hover{background:#6E86C8}
+.ptabs{display:flex;gap:3px;padding:6px 6px 0;background:var(--silver)}
+.ptab{font-family:var(--px);font-size:9.5px;padding:9px 11px;background:#9E9E9E;color:#2A2A2A;border:0;cursor:pointer;
+  box-shadow:inset 2px 2px 0 #E4E4E4,inset -2px -2px 0 #5E5E5E,0 0 0 2px #000}
+.ptab[aria-selected="true"]{background:var(--silver);color:#1B1B1B;box-shadow:inset 2px 2px 0 #fff,inset -2px 0 0 #7A7A7A,0 0 0 2px #000;padding-bottom:12px}
+.ptab:hover{background:#B4C6F0}
+.pbody{flex:1;overflow-y:auto;padding:14px;background:var(--silver);color:#20202A;min-height:210px}
+.pbody p{margin:0 0 10px;font-size:15px;line-height:1.55}
+.pbody .lvl{display:inline-block;font-family:var(--px);font-size:8.5px;background:#2B2B33;color:var(--xp);padding:4px 6px;margin-bottom:9px}
+.analogy{background:linear-gradient(180deg,#B98A4E,#96683A);color:#FFF6E4;padding:10px 12px;font-size:14px;line-height:1.5;
+  box-shadow:inset 2px 2px 0 #D8AC71,inset -2px -2px 0 #5B3D1F,0 0 0 2px #000;margin:0 0 10px}
+.exline{font-size:13.5px;color:#33333F;margin:0 0 10px;padding-left:10px;border-left:4px solid var(--dirt)}
+.prov{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;background:#2B2B33;color:var(--cyan);padding:5px 8px;box-shadow:0 0 0 2px #000}
+.disc{font-size:11px;color:#4A4A58;margin-top:9px;font-style:italic}
+.hook{background:#2B2B33;color:#EFEAF8;padding:9px 11px;font-size:13px;display:flex;gap:9px;align-items:center;box-shadow:inset 2px 2px 0 rgba(255,255,255,.1),0 0 0 2px #000}
+.hook button{margin-left:auto;font-family:var(--px);font-size:8.5px;background:var(--amethyst);color:#fff;border:0;padding:6px 8px;cursor:pointer;box-shadow:inset 2px 2px 0 rgba(255,255,255,.3),inset -2px -2px 0 rgba(0,0,0,.5),0 0 0 2px #000}
+.pfoot{flex:0 0 auto;display:flex;gap:6px;padding:10px;background:#B0B0B0;box-shadow:inset 0 2px 0 rgba(255,255,255,.4)}
+.pfoot .btn{flex:1;font-size:9.5px}
+.btn.xp{background:#4FA82E;color:#fff}
+.btn.xp:hover{background:var(--xp);color:#123000}
+.qopt{display:block;width:100%;text-align:left;margin:0 0 7px;padding:11px 12px;font-family:var(--ui);font-size:14px;color:#fff;background:var(--stone);border:0;cursor:pointer;
+  box-shadow:inset 2px 2px 0 #fff,inset -2px -2px 0 var(--bd),0 0 0 2px #000;text-shadow:1px 1px 0 rgba(0,0,0,.5)}
+.qopt:hover{background:#6E86C8}
+.qopt.ok{background:#3E9E28}
+.qopt.no{background:#B03A3A}
+.qexp{font-size:12.5px;color:#25252F;background:#D6D6D6;padding:8px 10px;margin:-3px 0 9px;box-shadow:inset 2px 2px 0 #EFEFEF,inset -2px -2px 0 #9A9A9A,0 0 0 2px #000}
+.shake{animation:shk .18s linear}
+@keyframes shk{0%,100%{transform:translateX(0)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
+html[data-motion="off"] .shake{animation:none}
+.flash{animation:fl .3s ease-out}
+@keyframes fl{from{box-shadow:inset 0 0 0 4px var(--xp),0 0 0 2px #000}to{box-shadow:inset 2px 2px 0 #fff,inset -2px -2px 0 var(--bd),0 0 0 2px #000}}
+#mapwrap{background:#1E1B27;height:280px;overflow:hidden;position:relative;box-shadow:inset 0 0 0 2px #000;cursor:grab}
+#mapwrap:active{cursor:grabbing}
+#mapwrap svg{width:100%;height:100%;display:block}
+.mapbar{display:flex;gap:6px;align-items:center;margin-top:8px;font-size:11px;color:#33333F}
+.minicard{position:absolute;left:8px;bottom:8px;background:var(--tip);color:#fff;padding:8px 10px;font-size:12px;max-width:230px;
+  box-shadow:inset 0 0 0 2px var(--amethyst),0 0 0 2px #000}
+.minicard b{font-family:var(--px);font-size:9px;color:var(--gold);display:block;margin-bottom:4px}
+
+/* atlas overlay */
+#atlas{position:fixed;inset:0;z-index:9400;background:rgba(10,8,16,.94);display:none;flex-direction:column;padding:16px}
+#atlas.on{display:flex}
+#atlas .ah{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+#atlas .ah h2{font-family:var(--px);font-size:14px;color:var(--gold);margin:0;text-shadow:2px 2px 0 #000}
+#atlas .ab2{flex:1;background:#15121E;box-shadow:inset 0 0 0 2px #000,inset 2px 2px 0 rgba(255,255,255,.06);overflow:hidden}
+#atlas svg{width:100%;height:100%}
+
+@media (max-width:1180px){
+  :root{--left:0px;--right:0px}
+  aside{width:280px;transform:translateX(-100%);transition:transform .2s cubic-bezier(.2,.9,.25,1);box-shadow:0 0 0 2px #000,0 20px 60px rgba(0,0,0,.7)}
+  #right{transform:translateX(100%)}
+  aside.open{transform:translateX(0)}
+  .drawer-t{display:grid}
+  #toasts{right:14px}
+  #top .sub{display:none}
+}
+@media (max-width:760px){
+  #top h1{font-size:11px}
+  .stat{display:none}
+  #popup{width:100%;max-width:100%;max-height:94vh}
+  #work{padding-top:16px}
+  .toast{width:min(320px,92vw)}
+}
+</style>
+</head>
+<body>
+<canvas id="motes"></canvas>
+
+<header id="top">
+  <button class="icobtn drawer-t" id="tglLeft" aria-label="Toggle artboard navigator">☰</button>
+  <svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" fill="#9B6A3C"/><rect width="16" height="5" fill="#6FCF4A"/><rect y="5" width="16" height="1" fill="#4E9A32"/><rect x="2" y="7" width="2" height="2" fill="#8A5C33"/><rect x="9" y="10" width="3" height="2" fill="#8A5C33"/><rect x="5" y="12" width="2" height="2" fill="#B07C46"/><rect x="12" y="6" width="2" height="2" fill="#8A5C33"/></svg>
+  <h1><em>E</em>-MINECRAFT</h1>
+  <span class="sub">DESIGN FILE · v1.0.0 · 2026-11-15 · Mine knowledge. Craft understanding.</span>
+  <span class="grow"></span>
+  <span class="stat" id="stArt">ARTBOARDS <b>17</b></span>
+  <span class="stat" id="stReq">REQS <b>83</b></span>
+  <span class="stat" id="stZoom">ZOOM <b>85%</b></span>
+  <button class="btn gold" id="btnExportTop">⬇ EXPORT</button>
+  <button class="icobtn" id="btnSound" aria-pressed="true" aria-label="Master mute — sound on">🔊</button>
+  <button class="icobtn drawer-t" id="tglRight" aria-label="Toggle design controls">⚙</button>
+</header>
+
+<aside id="left" aria-label="Artboard navigator">
+  <div class="rail-h">ARTBOARDS</div>
+  <div id="nav"></div>
+  <div class="rail-h" style="margin-top:16px">SESSION · LIVE</div>
+  <div id="session">
+    <div class="srow"><span>Level</span><b id="sLevel">1</b></div>
+    <div class="xpbar"><i id="sXp" style="width:0%"></i></div>
+    <div class="srow"><span>XP</span><b id="sXpTxt">0 / 100</b></div>
+    <div class="srow"><span>Pickaxe</span><b id="sTool">WOODEN</b></div>
+    <div class="srow"><span>KUs learned</span><b id="sKu">0</b></div>
+    <div class="srow"><span>Advancements</span><b id="sAdv">0 / 22</b></div>
+    <div class="srow"><span>Simpler used</span><b id="sSimp">0</b></div>
+    <button class="btn sm wide" id="btnAtlas" style="margin-top:9px">🗺 OPEN ATLAS (P1)</button>
+    <button class="btn sm wide" id="btnResetSession" style="margin-top:5px">↺ RESET SESSION</button>
+  </div>
+  <p class="hint">Click any ore, block or advancement row in the sheet to open the live Knowledge Popup. Everything you earn is real state.</p>
+</aside>
+
+<main id="work" tabindex="-1">
+  <div id="wrap"><div id="sheet"></div></div>
+</main>
+
+<aside id="right" aria-label="Design controls">
+  <div class="rail-h">DESIGN CONTROLS</div>
+
+  <div class="ctl"><label>Zoom <b id="vZoom">85%</b></label><input type="range" id="cZoom" min="15" max="200" step="1" value="85"></div>
+  <div class="ctl"><label>Layout</label>
+    <select id="cView"><option value="sheet">Sheet — single column</option><option value="contact">Contact sheet — 3 up</option><option value="focus">Focus — current artboard</option></select>
+  </div>
+  <div class="ctl"><label>Artboard gap <b id="vGap">72</b></label><input type="range" id="cGap" min="24" max="200" step="4" value="72"></div>
+  <div class="ctl"><label>World theme (FR-307)</label>
+    <select id="cTheme">
+      <option value="overworld">Classic Overworld</option>
+      <option value="crystal">Crystal Caves / Labs</option>
+      <option value="ruins">Ruins &amp; Desert Temples</option>
+      <option value="enchanted">Enchanted Forest</option>
+      <option value="islands">Floating Islands</option>
+    </select>
+  </div>
+  <div class="ctl"><label>Display face (FR-1102)</label>
+    <select id="cFace"><option value="pixel">Pixel — Silkscreen-style</option><option value="hyper">Atkinson Hyperlegible</option></select>
+  </div>
+  <div class="ctl"><label>Texture scale <b id="vTex">4×</b></label><input type="range" id="cTex" min="2" max="8" step="1" value="4"></div>
+  <div class="ctl"><label>Knowledge Units <b id="vKu">58</b></label><input type="range" id="cKu" min="1" max="260" step="1" value="58"></div>
+  <div class="ctl"><label>Emissive glow <b id="vGlow">2.4</b></label><input type="range" id="cGlow" min="0" max="6" step="0.2" value="2.4"></div>
+  <div class="ctl"><label>Film grain <b id="vGrain">5%</b></label><input type="range" id="cGrain" min="0" max="22" step="1" value="5"></div>
+  <div class="ctl"><label>Drifting motes <b id="vPart">70</b></label><input type="range" id="cPart" min="0" max="180" step="5" value="70"></div>
+  <div class="ctl"><label>Volume <b id="vVol">60%</b></label><input type="range" id="cVol" min="0" max="100" step="5" value="60"></div>
+
+  <div class="rail-h" style="margin-top:14px">OVERLAYS</div>
+  <div class="toggles">
+    <button class="tg" id="tGrid" aria-pressed="true">GRID</button>
+    <button class="tg" id="tGuides" aria-pressed="true">GUIDES</button>
+    <button class="tg" id="tCall" aria-pressed="true">CALLOUTS</button>
+    <button class="tg" id="tPattern" aria-pressed="false">CB PATTERN</button>
+    <button class="tg" id="tMotion" aria-pressed="false">REDUCE MOTION</button>
+    <button class="tg" id="tLabels" aria-pressed="true">LABELS</button>
+  </div>
+
+  <div class="rail-h" style="margin-top:16px">ACTIONS</div>
+  <div class="grid2">
+    <button class="btn sm" id="btnFit">⤢ FIT</button>
+    <button class="btn sm" id="btnRand">🎲 RESEED</button>
+    <button class="btn sm" id="btnReset">↺ RESET</button>
+    <button class="btn sm" id="btnTokens">{ } TOKENS</button>
+  </div>
+  <div class="rail-h" style="margin-top:16px">EXPORT CURRENT STATE</div>
+  <div class="ctl"><label>Scope</label><select id="cScope"><option value="all">Whole design file</option><option value="one">Current artboard</option></select></div>
+  <div class="ctl"><label>PNG resolution</label><select id="cPng"><option value="1">1× </option><option value="2" selected>2×</option><option value="3">3×</option></select></div>
+  <button class="btn pri wide" id="btnSvg" style="margin-bottom:6px">⬇ DOWNLOAD .SVG</button>
+  <button class="btn wide" id="btnPng" style="margin-bottom:6px">⬇ DOWNLOAD .PNG</button>
+  <button class="btn wide" id="btnCopy" style="margin-bottom:6px">⧉ COPY SVG MARKUP</button>
+  <button class="btn wide" id="btnJson">⬇ DESIGN-TOKENS.JSON</button>
+  <p class="hint">Vector output is generated from live state — theme, texture scale, KU density, glow and overlays are baked into the exported file. Pixel lettering and all 16×16 textures are pure geometry, so they survive export exactly.</p>
+</aside>
+
+<div id="status">
+  <span>FILE <b>E-MINECRAFT-DESIGN-1.0.0</b></span>
+  <span>SEED <b id="stSeed">9F27C0DE</b></span>
+  <span>THEME <b id="stTheme">OVERWORLD</b></span>
+  <span>NODES <b id="stNodes">0</b></span>
+  <span class="grow"></span>
+  <span class="save" id="stSave">● AUTOSAVED</span>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+
+<div id="scrim" role="dialog" aria-modal="true" aria-labelledby="pTitle">
+  <div id="popup">
+    <div class="phead">
+      <svg class="bi" id="pIcon" viewBox="0 0 16 16" aria-hidden="true"></svg>
+      <div class="pt" id="pTitle">Knowledge</div>
+      <button class="px-btn" id="pClose" aria-label="Close popup (Esc)">✕</button>
+    </div>
+    <div class="ptabs" role="tablist">
+      <button class="ptab" role="tab" id="tabLearn" aria-selected="true" data-tab="learn">📖 LEARN</button>
+      <button class="ptab" role="tab" id="tabMap" aria-selected="false" data-tab="map">🗺 MIND MAP</button>
+      <button class="ptab" role="tab" id="tabQuiz" aria-selected="false" data-tab="quiz">❓ QUIZ</button>
+    </div>
+    <div class="pbody" id="pBody"></div>
+    <div class="pfoot">
+      <button class="btn xp" id="pGot">GOT IT! +25 XP</button>
+      <button class="btn" id="pSimpler">EXPLAIN SIMPLER</button>
+      <button class="btn" id="pTake">TAKE QUIZ</button>
+    </div>
+  </div>
+</div>
+
+<div id="atlas">
+  <div class="ah">
+    <h2>🗺 ATLAS — GROWING MAP OF KNOWLEDGE</h2>
+    <span class="stat">FR-604 · <b>P1 PREVIEW</b></span>
+    <span class="grow" style="flex:1"></span>
+    <button class="btn sm" id="atlasPng">⬇ PNG</button>
+    <button class="btn sm" id="atlasClose">✕ CLOSE</button>
+  </div>
+  <div class="ab2" id="atlasBody"></div>
+</div>
+
+<script>
+"use strict";
+/* ============================================================================
+   E-MINECRAFT — DESIGN FILE
+   Single-source: PRD v1.0.0 (2026-11-15) + derived ERP baseline.
+   ========================================================================== */
+const P={grass:'#6FCF4A',dirt:'#9B6A3C',stone:'#8A8A8A',silver:'#C6C6C6',xp:'#7FEF3F',gold:'#FCDC5F',
+  cyan:'#4AEDD9',red:'#FF4B4B',deep:'#2B2B33',amethyst:'#9B6BFF',copper:'#E07A3C',lapis:'#3C6EE0',quartz:'#E8E4D8',
+  bl:'#FFFFFF',bd:'#3F3F3F',line:'#000000',tip:'#2D0A63'};
+const CHART=[P.grass,P.cyan,P.gold,P.red,P.amethyst,P.copper,P.lapis,P.quartz];
+const THEMES={
+  overworld:{name:'Classic Overworld',a:P.grass,b:P.cyan,bg:'#14121A',bg2:'#1B1922',sur:'#23212C',ov:'#2E2B39',biomes:['#4E9A32','#6FCF4A','#8A8A8A','#9B6A3C']},
+  crystal:{name:'Crystal Caves / Labs',a:P.cyan,b:P.amethyst,bg:'#0F1620',bg2:'#141E2A',sur:'#1B2734',ov:'#22323F',biomes:['#2E7C86','#4AEDD9','#5A6E86','#9B6BFF']},
+  ruins:{name:'Ruins & Desert Temples',a:P.gold,b:P.copper,bg:'#1A1410',bg2:'#221A14',sur:'#2C2119',ov:'#382A1F',biomes:['#B08A46','#FCDC5F','#9B6A3C','#E07A3C']},
+  enchanted:{name:'Enchanted Forest',a:P.amethyst,b:P.grass,bg:'#120F1C',bg2:'#191426',sur:'#221B33',ov:'#2C2340',biomes:['#4A3A72','#9B6BFF','#3E7A2E','#6FCF4A']},
+  islands:{name:'Floating Islands',a:P.lapis,b:P.cyan,bg:'#0D1220',bg2:'#121A2C',sur:'#182238',ov:'#1F2C46',biomes:['#2A4C9A','#3C6EE0','#4AEDD9','#7FA8E0']}
+};
+const DEF={zoom:85,view:'sheet',gap:72,theme:'overworld',face:'pixel',tex:4,ku:58,glow:2.4,grain:5,part:70,vol:60,
+  grid:true,guides:true,call:true,pattern:false,motion:false,labels:true,sound:true,seed:0x9F27C0DE,scope:'all',png:2,focus:0};
+let S=Object.assign({},DEF);
+try{const raw=localStorage.getItem('emc-design');if(raw)S=Object.assign(S,JSON.parse(raw));}catch(e){}
+const TH=()=>THEMES[S.theme]||THEMES.overworld;
+const A=()=>TH().a, B=()=>TH().b;
+const BG=()=>TH().bg, BG2=()=>TH().bg2, SUR=()=>TH().sur, OV=()=>TH().ov;
+const TXT='#EDEAF4', DIM='#A9A4BC';
+const FONT="ui-sans-serif,system-ui,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+
+/* ---------------- utils ---------------- */
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function rng(seed){let s=(seed>>>0)||1;return()=>{s^=s<<13;s>>>=0;s^=s>>17;s^=s<<5;s>>>=0;return s/4294967296;};}
+const mc=document.createElement('canvas').getContext('2d');
+const mcache=new Map();
+function measure(t,size,weight){const k=t+'|'+size+'|'+weight;let v=mcache.get(k);if(v===undefined){mc.font=(weight||400)+' '+size+'px '+FONT;v=mc.measureText(t).width;mcache.set(k,v);}return v;}
+function fitText(t,maxW,size,weight){t=String(t);if(measure(t,size,weight)<=maxW)return t;let lo=0,hi=t.length;while(lo<hi){const m=(lo+hi+1)>>1;if(measure(t.slice(0,m)+'…',size,weight)<=maxW)lo=m;else hi=m-1;}return t.slice(0,lo)+'…';}
+function wrapText(t,maxW,size,weight){const words=String(t).split(/\s+/);const lines=[];let cur='';for(const w of words){const test=cur?cur+' '+w:w;if(measure(test,size,weight)<=maxW)cur=test;else{if(cur)lines.push(cur);cur=w;}}if(cur)lines.push(cur);return lines;}
+
+/* ---------------- pixel font (pure geometry → export-safe) ---------------- */
+const G={
+'A':['01110','10001','10001','11111','10001','10001','10001'],'B':['11110','10001','10001','11110','10001','10001','11110'],
+'C':['01111','10000','10000','10000','10000','10000','01111'],'D':['11110','10001','10001','10001','10001','10001','11110'],
+'E':['11111','10000','10000','11110','10000','10000','11111'],'F':['11111','10000','10000','11110','10000','10000','10000'],
+'G':['01110','10001','10000','10111','10001','10001','01111'],'H':['10001','10001','10001','11111','10001','10001','10001'],
+'I':['11111','00100','00100','00100','00100','00100','11111'],'J':['00111','00010','00010','00010','00010','10010','01100'],
+'K':['10001','10010','10100','11000','10100','10010','10001'],'L':['10000','10000','10000','10000','10000','10000','11111'],
+'M':['10001','11011','10101','10101','10001','10001','10001'],'N':['10001','11001','10101','10011','10001','10001','10001'],
+'O':['01110','10001','10001','10001','10001','10001','01110'],'P':['11110','10001','10001','11110','10000','10000','10000'],
+'Q':['01110','10001','10001','10001','10101','10010','01101'],'R':['11110','10001','10001','11110','10100','10010','10001'],
+'S':['01111','10000','10000','01110','00001','00001','11110'],'T':['11111','00100','00100','00100','00100','00100','00100'],
+'U':['10001','10001','10001','10001','10001','10001','01110'],'V':['10001','10001','10001','10001','10001','01010','00100'],
+'W':['10001','10001','10001','10101','10101','11011','10001'],'X':['10001','10001','01010','00100','01010','10001','10001'],
+'Y':['10001','10001','01010','00100','00100','00100','00100'],'Z':['11111','00001','00010','00100','01000','10000','11111'],
+'0':['01110','10001','10011','10101','11001','10001','01110'],'1':['00100','01100','00100','00100','00100','00100','01110'],
+'2':['01110','10001','00001','00010','00100','01000','11111'],'3':['11111','00010','00100','00010','00001','10001','01110'],
+'4':['00010','00110','01010','10010','11111','00010','00010'],'5':['11111','10000','11110','00001','00001','10001','01110'],
+'6':['00110','01000','10000','11110','10001','10001','01110'],'7':['11111','00001','00010','00100','01000','01000','01000'],
+'8':['01110','10001','10001','01110','10001','10001','01110'],'9':['01110','10001','10001','01111','00001','00010','01100'],
+'-':['00000','00000','00000','11111','00000','00000','00000'],'.':['00000','00000','00000','00000','00000','01100','01100'],
+',':['00000','00000','00000','00000','01100','00100','01000'],':':['00000','01100','01100','00000','01100','01100','00000'],
+'/':['00001','00010','00010','00100','01000','01000','10000'],'!':['00100','00100','00100','00100','00100','00000','00100'],
+'?':['01110','10001','00001','00110','00100','00000','00100'],'+':['00000','00100','00100','11111','00100','00100','00000'],
+'%':['11001','11010','00010','00100','01000','01011','10011'],'(':['00010','00100','01000','01000','01000','00100','00010'],
+')':['01000','00100','00010','00010','00010','00100','01000'],'&':['01100','10010','10100','01000','10101','10010','01101'],
+'=':['00000','00000','11111','00000','11111','00000','00000'],'>':['10000','01000','00100','00010','00100','01000','10000'],
+"'":['00100','00100','00000','00000','00000','00000','00000'],'·':['00000','00000','00000','00100','00000','00000','00000'],
+'#':['01010','11111','01010','01010','11111','01010','00000'],'*':['00000','10101','01110','11111','01110','10101','00000']
+};
+function pxW(s,u){let w=0;for(const ch of String(s).toUpperCase())w+=((ch===' '?3:5)+1)*u;return Math.max(0,w-u);}
+function px(s,x,y,u,fill,o){o=o||{};s=String(s).toUpperCase();const total=pxW(s,u);
+  let sx=x;if(o.anchor==='middle')sx=x-total/2;else if(o.anchor==='end')sx=x-total;
+  const pass=(ox,oy,col)=>{let out='',X=sx;for(const ch of s){const g=G[ch];
+    if(g){for(let r=0;r<7;r++){const row=g[r];let c=0;while(c<5){if(row[c]==='1'){let e=c;while(e<5&&row[e]==='1')e++;
+      out+='<rect x="'+(X+c*u+ox).toFixed(2)+'" y="'+(oy+r*u).toFixed(2)+'" width="'+((e-c)*u).toFixed(2)+'" height="'+u+'" fill="'+col+'"/>';c=e;}else c++;}}}
+    X+=((ch===' '?3:5)+1)*u;}return out;};
+  const sh=o.shadow===false?0:Math.max(1,u*0.62);
+  return {svg:(sh?pass(sh,y+sh,o.shadowColor||'rgba(0,0,0,.6)'):'')+pass(0,y,fill),w:total,h:7*u};
+}
+function head(x,y,txt,u,fill){return S.face==='pixel'?px(txt,x,y,u,fill||A()).svg
+  :'<text x="'+x+'" y="'+(y+7*u*0.82)+'" font-family="'+FONT+'" font-size="'+(u*6.4)+'" font-weight="700" letter-spacing="1" fill="'+(fill||A())+'">'+esc(txt)+'</text>';}
+
+/* ---------------- svg primitives ---------------- */
+function T(x,y,t,o){o=o||{};const size=o.size||12,w=o.weight||400;let s=String(t);
+  if(o.clip)s=fitText(s,o.clip,size,w);
+  return '<text x="'+x+'" y="'+y+'" font-family="'+FONT+'" font-size="'+size+'" font-weight="'+w+'" fill="'+(o.fill||TXT)+'"'+
+   (o.anchor?' text-anchor="'+o.anchor+'"':'')+(o.ls?' letter-spacing="'+o.ls+'"':'')+(o.op?' opacity="'+o.op+'"':'')+
+   (o.italic?' font-style="italic"':'')+'>'+esc(s)+'</text>';}
+function para(x,y,w,t,o){o=o||{};const size=o.size||12.5,lh=o.lh||size*1.45,weight=o.weight||400;
+  const lines=wrapText(t,w,size,weight);let s='';lines.forEach((l,i)=>{s+=T(x,y+i*lh,l,{size,weight,fill:o.fill||DIM})});
+  return {svg:s,h:lines.length*lh,lines:lines.length};}
+function rect(x,y,w,h,f,o){o=o||{};return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+f+'"'+(o.op?' opacity="'+o.op+'"':'')+(o.cls?' class="'+o.cls+'"':'')+(o.attrs||'')+'/>';}
+function panel(x,y,w,h,fill,o){o=o||{};const t=o.t||2;
+  return rect(x,y,w,h,'#000')+rect(x+t,y+t,w-2*t,h-2*t,fill)+
+   rect(x+t,y+t,w-2*t,t,o.light||'rgba(255,255,255,.22)')+rect(x+t,y+t,t,h-2*t,o.light||'rgba(255,255,255,.22)')+
+   rect(x+t,y+h-2*t,w-2*t,t,o.dark||'rgba(0,0,0,.55)')+rect(x+w-2*t,y+t,t,h-2*t,o.dark||'rgba(0,0,0,.55)');}
+function chip(x,y,label,tone,o){o=o||{};const size=o.size||10.5;const w=o.w||Math.ceil(measure(label,size,700))+18;const h=o.h||20;
+  return panel(x,y,w,h,o.bg||'#1B1922')+rect(x+2,y+2,3,h-4,tone)+T(x+11,y+h/2+3.6,label,{size,weight:700,fill:tone})+'';}
+function chipW(label,o){o=o||{};return Math.ceil(measure(label,o.size||10.5,700))+18;}
+function mcBtn(x,y,w,h,label,o){o=o||{};const bg=o.bg||P.stone;
+  return panel(x,y,w,h,bg,{light:o.state==='press'?'rgba(0,0,0,.5)':'#FFFFFF',dark:o.state==='press'?'#FFFFFF':'#3F3F3F'})+
+   (S.face==='pixel'?px(label,x+w/2,y+h/2-3.5*(o.u||1.35),(o.u||1.35),o.fg||'#fff',{anchor:'middle'}).svg
+    :T(x+w/2,y+h/2+4,label,{size:12,weight:700,fill:o.fg||'#fff',anchor:'middle'}));}
+function sign(x,y,w,h,lines,o){o=o||{};const size=o.size||12.5;
+  let s=panel(x,y,w,h,'#96683A',{light:'#D8AC71',dark:'#5B3D1F'});
+  s+=rect(x+6,y+h-2,4,10,'#5B3D1F')+rect(x+w-10,y+h-2,4,10,'#5B3D1F');
+  lines.forEach((l,i)=>{s+=T(x+12,y+20+i*(size*1.45),l,{size,fill:'#FFF6E4',clip:w-24,weight:o.weight||400})});
+  return s;}
+function bar(x,y,w,h,pct,col,bg){return panel(x,y,w,h,bg||'#161420')+rect(x+2,y+2,Math.max(0,(w-4)*clamp(pct,0,1)),h-4,col);}
+function arrow(x1,y1,x2,y2,col,dash){return '<path d="M'+x1+' '+y1+'L'+x2+' '+y2+'" stroke="'+col+'" stroke-width="2" fill="none"'+(dash?' stroke-dasharray="5 4"':'')+'/>'+
+  '<path d="M'+x2+' '+y2+'l-7 -4l0 8z" fill="'+col+'" transform="rotate('+(Math.atan2(y2-y1,x2-x1)*180/Math.PI)+' '+x2+' '+y2+')"/>';}
+function tbl(x,y,w,cols,rows,o){o=o||{};const headH=o.headH||28,pad=10,size=o.size||11.8;
+  let hs=[],heights=[];
+  rows.forEach(r=>{let m=1;cols.forEach(c=>{if(c.wrap){const n=wrapText(String(r[c.k]??''),c.w-pad*1.4,size,c.weight||400).length;m=Math.max(m,n);}});
+    heights.push(Math.max(o.rowH||24,m*(size*1.4)+10));});
+  const total=headH+heights.reduce((a,b)=>a+b,0);
+  let s=panel(x,y,w,total,o.bg||SUR());
+  s+=rect(x+2,y+2,w-4,headH-2,P.dirt)+rect(x+2,y+2,w-4,2,'rgba(255,255,255,.25)');
+  let cx=x+pad;cols.forEach(c=>{s+=T(cx,y+headH/2+4,c.label,{size:10.5,weight:700,fill:'#FFF3E2',ls:.6,clip:c.w-pad});cx+=c.w;});
+  let ry=y+headH;
+  rows.forEach((r,i)=>{const rh=heights[i];
+    if(i%2)s+=rect(x+2,ry,w-4,rh,'rgba(255,255,255,.04)');
+    if(o.rule)s+=rect(x+2,ry+rh-1,w-4,1,'rgba(0,0,0,.4)');
+    let cx2=x+pad;
+    cols.forEach(c=>{
+      if(c.render)s+=c.render(cx2,ry,c.w,rh,r,i);
+      else if(c.wrap){const ls=wrapText(String(r[c.k]??''),c.w-pad*1.4,size,c.weight||400);
+        ls.forEach((l,j)=>{s+=T(cx2,ry+15+j*(size*1.4),l,{size,fill:c.color||TXT,weight:c.weight||400})});}
+      else s+=T(cx2,ry+rh/2+4,String(r[c.k]??''),{size,fill:c.color||TXT,weight:c.weight||400,clip:c.w-pad});
+      cx2+=c.w;});
+    ry+=rh;});
+  return {svg:s,h:total};}
+function priChip(x,y,p){const map={'P0':P.grass,'P1':P.gold,'P2':P.amethyst,'P0*':P.copper,'P1*':P.copper};
+  const c=map[p]||P.stone;return chip(x,y,p,c,{w:chipW(p)+2,h:18,size:9.5});}
+
+/* ---------------- procedural 16×16 textures (original works) ---------------- */
+const TEXGEN={};
+function mk(fn){return fn;}
+function noise(r,base,vary){const g=[];for(let y=0;y<16;y++){g[y]=[];for(let x=0;x<16;x++){const d=(r()-0.5)*vary;g[y][x]=shade(base,d);}}return g;}
+function shade(hex,d){const n=parseInt(hex.slice(1),16);let R=(n>>16)&255,Gc=(n>>8)&255,Bc=n&255;
+  R=clamp(Math.round(R+d*255),0,255);Gc=clamp(Math.round(Gc+d*255),0,255);Bc=clamp(Math.round(Bc+d*255),0,255);
+  return '#'+((1<<24)+(R<<16)+(Gc<<8)+Bc).toString(16).slice(1);}
+function gridRects(g,emis){let base='',em='';for(let y=0;y<16;y++){let x=0;while(x<16){const c=g[y][x];let e=x;while(e<16&&g[y][e]===c)e++;
+  const t='<rect x="'+x+'" y="'+y+'" width="'+(e-x)+'" height="1" fill="'+c+'"/>';
+  if(emis&&emis[y]&&emis[y].slice(x,e).includes(1))em+=t;else base+=t;x=e;}}
+  return {base,em};}
+function buildTex(id,seed){
+  const r=rng(seed+id.length*7919);let g,emis=null;
+  const acc=A(),acc2=B();
+  switch(id){
+    case 'grass':{g=noise(r,P.dirt,.10);for(let y=0;y<4;y++)for(let x=0;x<16;x++)g[y][x]=shade(P.grass,(r()-.5)*.14);
+      for(let x=0;x<16;x++){if(r()>.45)g[4][x]=shade(P.grass,-.08);if(r()>.75)g[5][x]=shade(P.grass,-.12);}break;}
+    case 'dirt':g=noise(r,P.dirt,.13);break;
+    case 'stone':g=noise(r,P.stone,.10);break;
+    case 'silver':g=noise(r,P.silver,.05);break;
+    case 'deepslate':g=noise(r,'#3A3A44',.09);break;
+    case 'bedrock':{g=noise(r,'#26262E',.22);for(let i=0;i<26;i++){const x=(r()*16)|0,y=(r()*16)|0;g[y][x]=r()>.5?'#0E0E14':'#4A4A56';}break;}
+    case 'ore':{g=noise(r,P.stone,.10);emis=[];for(let y=0;y<16;y++){emis[y]=new Array(16).fill(0);}
+      const pts=[[3,4],[4,4],[4,5],[5,5],[10,3],[11,3],[11,4],[6,10],[7,10],[7,11],[8,11],[12,11],[12,12],[13,12],[3,12],[4,13]];
+      pts.forEach(([x,y])=>{g[y][x]=acc;emis[y][x]=1;if(r()>.5){g[y][x+1]=shade(acc,.14);emis[y][x+1]=1;}});break;}
+    case 'crystal':{g=noise(r,'#33333D',.08);emis=[];for(let y=0;y<16;y++)emis[y]=new Array(16).fill(0);
+      const cl=[[4,9],[5,8],[5,9],[5,10],[6,9],[10,5],[11,4],[11,5],[11,6],[12,5],[9,12],[10,12],[10,13]];
+      cl.forEach(([x,y])=>{g[y][x]=acc2;emis[y][x]=1;});g[8][5]='#FFFFFF';emis[8][5]=1;g[4][11]='#FFFFFF';emis[4][11]=1;break;}
+    case 'chapter':{const t=TH().biomes[0];g=noise(r,t,.07);
+      for(let y=0;y<16;y+=4)for(let x=0;x<16;x++)g[y][x]=shade(t,-.16);
+      for(let y=0;y<16;y++)for(let x=(y%8<4?0:8);x<16;x+=8)g[y][x]=shade(t,-.16);
+      for(let x=5;x<11;x++)g[7][x]=shade(t,.2);break;}
+    case 'chest':{g=noise(r,'#8A5C33',.06);for(let x=0;x<16;x++){g[0][x]='#4A2E17';g[15][x]='#4A2E17';g[5][x]='#4A2E17';g[6][x]='#5E3B1F';}
+      for(let y=0;y<16;y++){g[y][0]='#4A2E17';g[y][15]='#4A2E17';}
+      for(let y=5;y<9;y++)for(let x=7;x<9;x++)g[y][x]=P.gold;g[7][7]='#3A2A00';g[10][7]=P.gold;g[10][8]=P.gold;break;}
+    case 'beacon':{g=noise(r,'#2E2E38',.05);emis=[];for(let y=0;y<16;y++)emis[y]=new Array(16).fill(0);
+      for(let y=1;y<13;y++)for(let x=6;x<10;x++){g[y][x]=y<7?'#FFFFFF':acc2;emis[y][x]=1;}
+      for(let x=2;x<14;x++){g[13][x]=P.gold;g[14][x]=shade(P.gold,-.15);}
+      for(let y=2;y<13;y++){g[y][2]='#4A4A56';g[y][13]='#4A4A56';}break;}
+    case 'rune':{g=noise(r,'#5A5A66',.07);for(let x=0;x<16;x++){g[0][x]='#2A2A33';g[15][x]='#2A2A33';}
+      for(let y=0;y<16;y++){g[y][0]='#2A2A33';g[y][15]='#2A2A33';}
+      emis=[];for(let y=0;y<16;y++)emis[y]=new Array(16).fill(0);
+      [[4,4],[5,4],[6,4],[5,5],[5,6],[9,8],[10,8],[11,8],[10,9],[10,10],[4,10],[5,11],[6,10]].forEach(([x,y])=>{g[y][x]=P.amethyst;emis[y][x]=1;});break;}
+    case 'shelf':{g=noise(r,'#8A5C33',.05);for(let y=0;y<16;y++)for(let x=0;x<16;x++)if(y===0||y===7||y===8||y===15)g[y][x]='#5E3B1F';
+      const cols=[P.red,P.lapis,P.grass,P.gold,P.amethyst,P.copper];
+      for(let s=0;s<2;s++){let x=1;while(x<15){const w=1+((r()*2)|0),c=cols[(r()*cols.length)|0];
+        for(let k=0;k<w&&x+k<15;k++)for(let y=s*8+1;y<s*8+7;y++)g[y][x+k]=c;x+=w+1;}}break;}
+    case 'campfire':{g=noise(r,'#3A3A44',.05);for(let x=1;x<15;x++){g[12][x]='#6B4A2A';g[13][x]='#5A3D22';g[14][x]='#6B4A2A';}
+      emis=[];for(let y=0;y<16;y++)emis[y]=new Array(16).fill(0);
+      [[7,6],[8,6],[6,7],[7,7],[8,7],[9,7],[6,8],[7,8],[8,8],[9,8],[7,9],[8,9],[6,10],[9,10],[7,10],[8,10],[8,5]].forEach(([x,y])=>{
+        g[y][x]=y<7?P.gold:P.copper;emis[y][x]=1;});g[8][7]='#FFF3C4';break;}
+    case 'gold':g=noise(r,P.gold,.07);break;
+    case 'diamond':g=noise(r,P.cyan,.07);break;
+    case 'iron':g=noise(r,'#D8D8D8',.06);break;
+    case 'planks':{g=noise(r,'#9B6A3C',.05);for(let y=0;y<16;y+=4)for(let x=0;x<16;x++)g[y][x]='#6B4A2A';break;}
+    case 'amethyst':g=noise(r,P.amethyst,.08);break;
+    case 'sign':{g=noise(r,'#B08048',.04);for(let x=0;x<16;x++){g[0][x]='#6B4A2A';g[15][x]='#6B4A2A';}break;}
+    default:g=noise(r,P.stone,.1);
+  }
+  const {base,em}=gridRects(g,emis);
+  return '<symbol id="tex-'+id+'" viewBox="0 0 16 16" preserveAspectRatio="none"><g shape-rendering="crispEdges">'+base+
+    (em?'<g class="emis"'+(S.glow>0?' filter="url(#glow)"':'')+'>'+em+'</g>':'')+'</g></symbol>';
+}
+const ALLTEX=['grass','dirt','stone','silver','deepslate','bedrock','ore','crystal','chapter','chest','beacon','rune','shelf','campfire','gold','diamond','iron','planks','amethyst','sign'];
+function useTex(id,x,y,w,h,attrs){return '<use href="#tex-'+id+'" xlink:href="#tex-'+id+'" x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'"'+(attrs||'')+'/>';}
+function pickaxe(x,y,s,tier){
+  const col={wooden:'#9B6A3C',stone:P.stone,iron:'#D8D8D8',diamond:P.cyan}[tier]||P.stone;
+  let o='<g transform="translate('+x+','+y+') scale('+s/16+')" shape-rendering="crispEdges">';
+  const handle=[[6,10],[7,9],[8,8],[9,7],[5,11],[4,12],[3,13]];
+  handle.forEach(([a,b])=>{o+=rect(a,b,1,1,'#8A5C33')});
+  const hd=[[6,3],[7,3],[8,3],[9,3],[10,4],[11,5],[5,4],[4,5],[7,4],[8,4],[9,4],[10,5],[6,4],[5,5]];
+  hd.forEach(([a,b])=>{o+=rect(a,b,1,1,col)});
+  o+=rect(7,3,2,1,shade(col,.18));return o+'</g>';}
+
+/* ---------------- shared defs ---------------- */
+function defs(used){
+  let d='<defs>';
+  d+='<filter id="glow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="'+(S.glow*0.42).toFixed(2)+'" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>';
+  d+='<pattern id="bp" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="rgba(255,255,255,.045)" stroke-width="1"/></pattern>';
+  d+='<pattern id="cb" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 8L8 0" stroke="rgba(0,0,0,.5)" stroke-width="2"/></pattern>';
+  d+='<linearGradient id="hdr" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="'+P.dirt+'"/><stop offset=".55" stop-color="'+shade(P.dirt,-.1)+'"/><stop offset="1" stop-color="'+shade(P.dirt,-.22)+'"/></linearGradient>';
+  d+='<linearGradient id="acc" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="'+A()+'"/><stop offset="1" stop-color="'+B()+'"/></linearGradient>';
+  d+='<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="'+shade(B(),-.34)+'"/><stop offset=".55" stop-color="'+shade(A(),-.42)+'"/><stop offset="1" stop-color="'+shade(P.dirt,-.35)+'"/></linearGradient>';
+  used.forEach(t=>{d+=buildTex(t,S.seed)});
+  return d+'</defs>';
+}
+
+/* ============================================================================
+   SOURCE CONTENT — PRD v1.0.0 + ERP derivation
+   ========================================================================== */
+const D={};
+D.meta=[['Document version','1.0.0'],['Status','Complete — ready for kickoff'],['Date','2026-11-15'],['Product','E-Minecraft (E = Education)'],
+ ['Owners','Product · Game Design · AI · Frontend Leads'],['Readers','Eng · Design · AI/ML · QA · Legal · Marketing'],
+ ['Related docs','ARCHITECTURE · AI-PIPELINE · ART-BIBLE · TEST-PLAN'],['Derived ERP','17 modules · 33 INC · 40 GAP']];
+D.goals=[['G1','Any valid PDF becomes a playable, fully-covered world without human editing','≥95% of uploads succeed end-to-end'],
+ ['G2','Learning happens through play, not interruption','≥70% of popups reach learned or quiz attempt'],
+ ['G3','Teaching text is always original, friendly and faithful','0 verbatim incidents · ≥90% faithfulness on QA sampling'],
+ ['G4','Learners master measurably more than by reading','Quiz accuracy lift vs. reading control (beta study)'],
+ ['G5','Feels authentically Minecraft-like, zero Mojang assets','Art audit pass · playtest sentiment ≥4.2/5'],
+ ['G6','Worlds are revisitable study spaces','≥35% of worlds reopened within 7 days']];
+D.hyp=[['H1','≥2× longer studying a PDF-as-world than in a viewer'],['H2','Quiz accuracy after a world session beats equal-time reading'],['H3','New-block reveal drives D7 return']];
+D.personas=[['Layla, 16','Exam student · biology/history PDFs, loves Minecraft','Turn a boring chapter into something she wants to finish','Abandoning after page 3'],
+ ['Omar, 21','University · dense 120-page packs, exams in 2 weeks','Structure + retention + proof of what he knows','Illusion of competence from re-reading'],
+ ['Ms. Hana, 38','Teacher · assigns readings, wants proof (P2)','Assign a PDF-world, see who mastered what','"Did they even read it?"']];
+D.stories=[['US-01','Drag a PDF, watch the world build','P0'],['US-02','First ore → simple popup with analogy','P0'],['US-03','Mind map of connections','P0'],
+ ['US-04','No broken/empty map when unmappable','P0'],['US-05','Advancement → bigger-picture insight','P0'],['US-06','"Explain Simpler" re-teaches easier','P0'],
+ ['US-07','Quiz inside popup, XP proves it','P0'],['US-08','Codex with mastery bars','P0'],['US-09','Biomes + locked regions','P0'],
+ ['US-10','Close tab, exact resume','P0'],['US-11','Ask the Librarian','P1'],['US-12','Share world + mastery dashboard','P2'],
+ ['US-13','Export notes & mind maps','P1'],['US-14','Read aloud + readable font','P1']];
+D.fr=[
+ ['6.1 Ingestion',[['FR-101','Drag-drop + picker · ≤50 MB · ≤300 pages','P0'],['FR-102','Progress + cancel · hash dedupe → reopen/rebuild','P0'],
+  ['FR-103','All-page extraction (PyMuPDF) · OCR path · honest stop','P0*'],['FR-104','Password prompt (never stored) · corrupt → retry','P0'],
+  ['FR-105','Full-document guarantee + Coverage Report','P0'],['FR-106','Language detect · EN MVP · AR UI + output','P1'],
+  ['FR-107','Delete source, keep world · keep-for-rebuild default on','P0']]],
+ ['6.2 AI Understanding',[['FR-201','Concept Graph · typed nodes/edges · page provenance','P0'],['FR-202','Zero verbatim >6 words · zero shared 8-grams','P0'],
+  ['FR-203','Every claim entailed · analogies labelled','P0'],['FR-204','Grade-8 · ≤120 words · 1 analogy + 1 example + hook','P0'],
+  ['FR-205','Explain Simpler grade-5 · third level Like I\'m 5','P0'],['FR-206','Apprentice / Scholar / Expert modes','P1'],
+  ['FR-207','Provenance chip — page numbers only','P0'],['FR-208','Confidence score · low-conf out of Guardian scoring','P0']]],
+ ['6.3 World Generation',[['FR-301','≥100×100 always · 128 default · 256 cap · height 64','P0'],['FR-302','Structure mapping · figures redrawn, never pasted','P0'],
+  ['FR-303','Deterministic seed = hash(PDF + pipeline version)','P0'],['FR-304','3–5 ores per KU · every cluster reachable on foot','P0'],
+  ['FR-305','Spawn ≤60 s p50 · full build ≤5 min p95','P0'],['FR-306','Region gates at 60% learned · Free Roam toggle','P0'],
+  ['FR-307','Subject-aware theming, user-overridable','P1'],['FR-308','The Library hub · Coverage board · signposts','P0']]],
+ ['6.4 Gameplay',[['FR-401','First-person controls, fully remappable','P0'],['FR-402','New-type reveal · re-break +2 XP, no popup spam','P0'],
+  ['FR-403','Cozy mode — learning is never punished','P0'],['FR-404','Touch controls + Explorer Lite','P1'],
+  ['FR-405','10-stage cracks · particles · item fly-to-hotbar','P0'],['FR-406','Decoratives placeable · ores are curriculum','P0'],
+  ['FR-407','Day/night, 10-min day · weather off','P1']]],
+ ['6.5 Knowledge Popup',[['FR-501','4 triggers · one at a time · world pauses','P0'],['FR-502','Minecraft chrome, original assets only','P0'],
+  ['FR-503','Learn / Mind Map / Quiz tabs, state remembered','P0'],['FR-504','Got it! · Simpler · Librarian (P1) · never blocks Esc','P0'],
+  ['FR-505','Connection hook → compass waypoint','P0'],['FR-506','Text-to-speech of the Learn tab','P1'],
+  ['FR-507','Open <150 ms cached · glyph shimmer','P0']]],
+ ['6.6 Mind Maps',[['FR-601','5–12 nodes · depth ≤3 · labels ≤4 / edges ≤3 words','P0'],['FR-602','Skip rule — tab hidden, reason logged','P0'],
+  ['FR-603','API {available:false, reason} · no placeholders','P0'],['FR-604','Full Atlas (M) · fogged unlearned · PNG','P1']]],
+ ['6.7 Advancements',[['FR-701','Toast 5 s dwell · queue max 3 visible','P0'],['FR-702','Every advancement carries an Insight Payload','P0'],
+  ['FR-703','Tree, tiers, counters · 22 launch advancements','P0'],['FR-704','XP economy · level n = 100×n XP','P0'],
+  ['FR-705','Tool tiers gate depth · earned, never purchased','P0'],['FR-706','Streaks reward consistency, never shame','P1'],
+  ['FR-707','Cosmetics · no pay-to-win, no loot boxes','P2']]],
+ ['6.8 Quizzes & Mastery',[['FR-801','1–3 questions/KU · explanation for every option','P0'],['FR-802','Instant feedback · wrong never removes XP','P0'],
+  ['FR-803','discovered → learned → mastered (2 correct, ≥1 day)','P0'],['FR-804','Quiz Chests ~1 per 3 KUs · 5-question mix','P0'],
+  ['FR-805','Guardian 10 questions · ≥80% passes · teaches 2 weakest','P0'],['FR-806','Shuffle order + parallel variants','P1']]],
+ ['6.9 Codex & Review',[['FR-901','Codex book · search, filter, mastery bars','P0'],['FR-902','Beacons of Recall · SM-2-lite · beam urgency','P1'],
+  ['FR-903','"3 cards due" on tracker · full XP for review','P1'],['FR-904','Librarian — grounded, refuses out-of-book, rate-limited','P1']]],
+ ['6.10 Accounts',[['FR-1001','Guest mode + anonymous token · one-click merge','P0'],['FR-1002','Autosave every 10 s and on every mutation','P0'],
+  ['FR-1003','World Library shelf · reopen/rebuild/rename/delete','P0'],['FR-1004','Read-only assignment link, own progress','P2']]],
+ ['6.11 Settings & A11y',[['FR-1101','Sound, graphics, view distance, FOV, remaps, Free Roam','P0'],['FR-1102','Readable font · UI 100–150% · WCAG 2.1 AA','P0*'],
+  ['FR-1103','Never colour alone · distinct ore silhouettes','P0']]],
+ ['6.12 Export',[['FR-1201','Study Sheet — Markdown + styled PDF, labelled','P1'],['FR-1202','Mind map PNG + JSON','P1'],['FR-1203','World Mastered certificate PNG','P1']]],
+ ['6.13 Classroom',[['FR-1301','Teacher dashboard · heatmap of weak concepts','P2'],['FR-1302','FERPA/GDPR rosters · minimal, deletable','P2']]]
+];
+D.ac=[['AC-FR-105','96-page PDF, 42 headings → every substantive section maps to ≥1 KU; Coverage Report lists exclusions with reasons.'],
+ ['AC-FR-202','100 sampled KUs across 10 diverse PDFs → 0 automated violations; human QA confirms meaning preserved in ≥90%.'],
+ ['AC-FR-301','A 1-page, 150-word PDF still produces a ≥100×100 Mini World — never a shrunken map.'],
+ ['AC-FR-402','Break 5 ores of the same learned concept → exactly 1 popup total; new concept ore → popup within 150 ms.'],
+ ['AC-FR-602','Pure narrative prose → Learn + Quiz only; zero empty map canvases anywhere in the session.']];
+D.nfr=[['NFR-01','Upload → playable spawn (50-page)','p50 ≤60 s, p95 ≤150 s'],['NFR-02','Full world build','p95 ≤5 min'],
+ ['NFR-03','Render performance','60 fps target / ≥30 fps floor (Lite), iGPU 1080p'],['NFR-04','Popup open (cached KU)','<150 ms'],
+ ['NFR-05','Explain Simpler generation','<4 s p95, cached thereafter'],['NFR-06','Landing TTI','<2 s on 4G'],
+ ['NFR-07','Availability','99.5% monthly (MVP)'],['NFR-08','Browser support','Chrome/Edge/Firefox/Safari · WebGL2 · 2D fallback'],
+ ['NFR-09','Accessibility','WCAG 2.1 AA on all 2D UI · full keyboard path'],['NFR-10','Autosave durability','≤10 s of progress lost on crash'],
+ ['NFR-11','Cost per 50-page world','≤$0.35 generation (validated M1)'],['NFR-12','Localization','EN MVP · AR (RTL) P1 · strings externalized day 1'],
+ ['NFR-13','Concurrent builds','100 pipelines without p95 breach']];
+D.pipeline=[['1–2','Ingest · Extract + OCR','PyMuPDF · Tesseract','≤10 s','Friendly stop with reason'],
+ ['3','Clean + Segment','Rules + small model','≤5 s','Flat segmentation by page windows'],
+ ['4','Global Read','Large LLM, map-reduce','≤20 s','Retry → section-only with warning'],
+ ['5','Concept Graph','Large LLM, structured','≤30 s','Smaller model + low-confidence flags'],
+ ['6','Knowledge Units','Large LLM','≤30 s','Merge tiny · split ≤1 KU / ~250 words'],
+ ['7','Paraphrase + Verify','Large LLM + gate','≤40 s','2 regens → template → flag'],
+ ['8','Mind Map Builder','Mid LLM + rules','≤15 s','Skip map, never block the KU'],
+ ['9','Quiz Forge','Mid LLM + grounding','≤20 s','Fallback TF from verified claims'],
+ ['10','World Architect','Rules + LLM flavor','≤15 s','Deterministic template, still ≥100×100'],
+ ['11','Manifest + QA','Validators','≤5 s','Block publish on any P0 gate failure']];
+D.gates=[['1 LEXICAL','Longest common word-run ≤6 (whitelist: terms, names, formulas) · zero shared 8-grams','FAIL("verbatim")',P.grass],
+ ['2 MEANING','cosine(embed(teaching), embed(source)) ≥ 0.72','FAIL("meaning_drift")',P.cyan],
+ ['3 FAITHFULNESS','LLM judge: every claim entailed by cited span; analogies marked','FAIL("hallucination")',P.gold],
+ ['4 STYLE','Reading level ≤ grade 8 (≤5 Simpler) · ≤120 words · second person','style fail',P.red]];
+D.prompts=[['A','Global Reader','document_type · subject_theme · chapter_tree · global_summary ≤200 words · tone_notes'],
+ ['B','Concept Cartographer','nodes{id,label≤4w,type,page_span,confidence} · edges{from,to,type,confidence}'],
+ ['C','Friendly Teacher','title · body · analogy · example · connection_hook · claims[{text,page_span}]'],
+ ['D','Mind Mapper','{available:false,reason} OR {available:true,center,nodes≤12,edges,depth≤3}'],
+ ['E','World Architect','region names ≤3 words · 1 signpost ≤12 words · 1 landmark style per chapter'],
+ ['F','Examiner','question · options[4] · correct_index · explanations[4] · claim_refs']];
+D.scaling=[['1–25','100×100','10,000','Mini World notice; sparse, cozy'],['26–80','128×128','16,384','Typical chapter pack'],
+ ['81–200','192×192','36,864','Textbook territory'],['201+','256×256','65,536','Larger via Expeditions post-launch']];
+D.mapping=[['Document title','Spawn monument at The Library'],['Chapter / major section','Biome region with Rune Door gate'],
+ ['Heading / subsection','Landmark — tower, grove, ruin, lab bench'],['Key term / concept','Knowledge Ore cluster (3–5 blocks)'],
+ ['Advanced concept','Insight Crystal (Iron pickaxe required)'],['Figure / diagram','Wall painting — schematically redrawn'],
+ ['Table','Market-stall board, simplified interactive table'],['Formula / equation','Formula plinth, glowing symbols'],
+ ['Chapter summary','Beacon plaza + summary insight'],['Examples / case studies','Story campfire blocks'],
+ ['References','Library shelves — metadata only'],['Whole-document mastery','Knowledge Guardian shrine']];
+D.blocks=[['ore','Knowledge Ore','Stone with glowing rune veins','One KU','Break → popup','+10'],
+ ['crystal','Insight Crystal','Deepslate + cyan crystal clusters','Advanced KU','Break (Iron+) → popup','+15'],
+ ['chapter','Chapter Stone','Biome-tinted carved stone','Region intro','First break → overview','+10'],
+ ['chest','Quiz Chest','Chest with question-mark latch','Region quiz','Open → 5-question quiz','+5/q'],
+ ['beacon','Beacon of Recall','Beam colour = due count','Spaced review','Interact → review','+25/card'],
+ ['rune','Rune Door','Carved gate, dissolves on unlock','Progress gate','Auto on condition','—'],
+ ['shelf','Lore Bookshelf','Shelf with tiny books','Codex shortcut','Interact → Codex','—'],
+ ['campfire','Story Campfire','Campfire with log seats','Worked example','Interact → example','+10'],
+ ['bedrock','Border Bedrock','Dark unbreakable','World edge','Unbreakable','—']];
+D.xp=[['Ore break','+10',P.grass],['Insight Crystal','+15',P.cyan],['KU mastered','+25',P.gold],['Quiz correct','+5',P.xp],
+ ['Advancement','+20–100',P.amethyst],['Review card','+25',P.copper],['Guardian pass','+250',P.red],['Re-break learned ore','+2',P.stone]];
+D.tiers=[['wooden','Wooden Pickaxe','Start','Everything basic'],['stone','Stone Pickaxe','5 KUs learned','Faster breaks'],
+ ['iron','Iron Pickaxe','15 KUs learned','Insight Crystals'],['diamond',"Diamond Scholar's",'30 KUs mastered','Guardian gate rune']];
+D.adv=[[1,'Getting an Education','Break your first block',20,'World overview in 3 sentences','grass'],
+ [2,'Knowledge Is Power','First Knowledge Ore',20,'The KU card (standard popup)','ore'],
+ [3,'Curious Mind','Open your first mind map',20,"How this document's ideas connect",'chest'],
+ [4,'Bookworm','Learn 5 KUs',30,'Chapter-1 summary in plain words','shelf'],
+ [5,'Simplifier','Use Explain Simpler 3×',20,'Asking for easier words is a skill','silver'],
+ [6,'Quiz Whiz','5 correct answers in a row',40,'Your strongest concept + why it matters','gold'],
+ [7,'Second Chance','Pass a quiz after a miss',20,'Growth note + the missed concept re-taught','chest'],
+ [8,'Map Maker','View 5 mind maps',30,'Cross-chapter connection insight','amethyst'],
+ [9,'Region Rover','Unlock a 2nd region',30,'How chapter 1 leads into chapter 2','rune'],
+ [10,'Crystal Clear','Break first Insight Crystal',30,'The advanced KU card','crystal'],
+ [11,'Chapter Champion','100% mastery of a region',60,"Chapter big picture + exam takeaway",'chapter'],
+ [12,'Deep Slate Scholar','Learn 15 KUs',50,'Mid-document synthesis','deepslate'],
+ [13,'Hotbar Historian','Collect 10 Codex cards',30,'Your personal knowledge recap','shelf'],
+ [14,'Beacon Builder','Place a Beacon of Recall',20,'Why spaced review beats re-reading','beacon'],
+ [15,'Full Stack of Facts','Learn 64 KUs (a full stack!)',100,'Whole-document synthesis','gold'],
+ [16,'Explorer','Visit every region',40,"The document's structure as a journey",'grass'],
+ [17,'Comeback Kid','Return on a new day',20,"Yesterday's weakest concept, refreshed",'beacon'],
+ [18,'Efficient Miner','3 KUs learned in 10 minutes',30,'Focus tip tied to your pace','iron'],
+ [19,'Night Owl','Study during in-game night',20,'Light note + due-review nudge','deepslate'],
+ [20,'Marathon Miner','30-minute session',20,'Break reminder + session recap','campfire'],
+ [21,"The Guardian's Respect",'Pass the Guardian quiz',250,'Whole-book mastery narrative','diamond'],
+ [22,'World Mastered','100% KU mastery',100,'Certificate + teach-it-back challenge','gold']];
+D.screens=[['Landing / Upload','P0','Dirt dropzone, demo panorama, 3-step strip'],['Building World','P0','Progress + Coverage ticker + tips'],
+ ['World HUD','P0','Minimap, mute, tracker, XP, hotbar'],['Knowledge Popup','P0','§10.4 pixel spec'],
+ ['Advancement toast + tree','P0','§10.5'],['Codex','P0','Inventory-book grid'],['Pause / Settings','P0','MC-style stacked buttons'],
+ ['World Library','P0','Bookshelf of worlds'],['Atlas','P1','Full mind map'],['Guardian shrine','P0','Quiz + golem portrait'],
+ ['Teacher dashboard','P2','Clean web UI, same palette']];
+D.audio=[['Ambience','Soft wind / cave hum per biome, −18 LUFS','On, 60%'],['Block break','Material crunch, pitch varies','On'],
+ ['Ore reveal','Pop + warm chime','On'],['Advancement','Original 3-note ding (NOT Minecraft\'s)','On'],
+ ['Quiz correct / wrong','Orb ding / soft thud','On'],['Guardian pass','Firework cracks','On']];
+D.metrics=[['Upload → successful world',95,'≥95%',P.grass],['World built → first ore broken',85,'≥85% first session',P.cyan],
+ ['Popup → learned or quiz',70,'≥70%',P.gold],['KUs learned per session',80,'≥4 median',P.amethyst],
+ ['D7 world reopen',35,'≥35%',P.copper],['Quiz accuracy lift',15,'+15% relative',P.lapis],['Guardian pass among reachers',60,'≥60%',P.red]];
+D.guard=[['Verbatim incidents','0'],['Hallucination flags','<2% of KUs'],['Popup re-open-spam','<1%'],['Dismissal without read','<30%'],['Build p95','within NFR-02']];
+D.events=['document_uploaded','build_stage_completed/failed','coverage_report_shown','world_entered','block_broken_new','popup_opened','simpler_used','mindmap_viewed/skipped','quiz_answered','ku_state_changed','advancement_earned','insight_opened','gate_unlocked','tool_upgraded','review_completed','guardian_attempted/passed','export_used','session_end'];
+D.entities=[['users','id · auth · plan · settings · created_at'],['documents','id · user_id · hash · page_count · language · status · storage_key · keep_source'],
+ ['concept_nodes','document_id · label · type · page_span · confidence'],['concept_edges','document_id · from · to · type'],
+ ['knowledge_units','id · document_id · node_id · title · body_levels{8,5,eli5} · analogy · example · hook · claims[] · confidence · gate_results'],
+ ['mindmaps','ku_id · available · reason · graph_json'],['worlds','id · document_id · seed · size · theme · manifest_key · pipeline_version'],
+ ['player_progress','user_id · world_id · position · inventory · tool_tier · xp · level · settings'],
+ ['learned_kus','state(discovered/learned/mastered) · timestamps · mastery_schedule'],['advancements_earned','id · earned_at · insight_ku_ref'],
+ ['quiz_items','ku_id · payload'],['quiz_attempts','answers · score · feedback'],['coverage_reports','sections_total · covered · exclusions[{span,reason}]']];
+D.api=[['POST','/api/documents','Upload PDF → {document_id}','P0'],['GET','/api/documents/{id}/events','SSE stage progress + coverage','P0'],
+ ['GET','/api/worlds/{id}/manifest','Full world manifest','P0'],['GET','/api/worlds/{id}/regions/{rid}','Region detail + chunks','P0'],
+ ['GET','/api/kus/{id}?level=8|5|eli5','Teaching card (cached)','P0'],['POST','/api/kus/{id}/simplify','Next simpler variant','P0'],
+ ['GET','/api/kus/{id}/mindmap','Map JSON or {available:false}','P0'],['POST','/api/kus/{id}/ask','Librarian Q&A (grounded)','P1'],
+ ['GET','/api/quizzes/{id}','Fetch quiz','P0'],['POST','/api/quizzes/{id}/attempts','Submit → feedback + mastery','P0'],
+ ['GET','/api/worlds/{id}/progress','Save slot sync','P0'],['PUT','/api/worlds/{id}/progress','Save slot sync (conflict-safe)','P0'],
+ ['GET','/api/worlds/{id}/advancements','Catalog + earned + insights','P0'],['POST','/api/worlds/{id}/guardian','Guardian attempt','P0'],
+ ['POST','/api/worlds/{id}/export','Study sheet / certificate','P1'],['DELETE','/api/documents/{id}','Delete source (+world), undo window','P0']];
+D.stack=[['Client','React + TypeScript + Vite · Three.js chunked voxel engine · Zustand · TanStack Query · custom radial SVG mind map'],
+ ['Transport','REST + SSE (build progress)'],['API','FastAPI (Python) · JWT auth'],['Workers','Celery / RQ pipeline stages'],
+ ['LLM Gateway','Vendor-agnostic · structured outputs · retries · gate enforcement'],['PDF / OCR','PyMuPDF · Tesseract'],
+ ['Persistence','Postgres + pgvector · S3-compatible object storage · Redis queue/cache']];
+D.render=['Chunked voxels 16×16×64 · greedy meshing in Web Workers','Single texture atlas · face + frustum culling',
+ 'View distance 6 chunks default (3 on Lite)','One requestAnimationFrame loop · damped pointer-lock camera',
+ 'devicePixelRatio capped at 2 (1.25 on Lite)','Lighting baked per-chunk (vertex AO + static sun)',
+ 'Entities instanced · geometry/materials pooled','60 fps iGPU @1080p · ≥30 fps floor on Lite',
+ 'No WebGL2 → 2D Expedition Map, same curriculum'];
+D.sec=['TLS everywhere · PDFs AES-256 at rest · private buckets · short-lived signed URLs',
+ 'Never train models on user documents · zero-retention LLM terms where available',
+ 'Delete-my-data: PDF + world + progress · 30-day soft-delete undo, then hard purge',
+ 'Guest tokens scoped per device · account merge explicit',
+ 'Upload moderation scan before generation · educational-context policy',
+ 'Minors: age gate + guardian consent (GDPR-K/COPPA) · school mode FERPA (P2)',
+ 'AI disclosure on every teaching surface: "AI-generated study aid — verify with your source."'];
+D.legal=['No Mojang/Microsoft assets — all textures, sounds, fonts, UI are original works. Art audit before any public build.',
+ 'Name risk: "E-Minecraft" contains a third-party trademark — internal name; Legal reviews the public name before launch.',
+ 'No verbatim reproduction anywhere (FR-202) — copyright safeguard and pedagogy rule. Figures schematically redrawn.',
+ 'Uploader attests rights · DMCA/takedown process · private-by-default worlds.',
+ 'Moderation: pre-generation scan · disallowed → friendly refusal · sensitive-but-educational handled with cautious tone.',
+ 'AI disclosure on popups, exports and Librarian answers.'];
+D.edge=[['Scanned / image-only','OCR path; on failure honest sign-styled error, no partial world'],['<200 words','Mini World ≥100×100 + "Small parchment, small quarry!'],
+ ['>300 pages / >50 MB','Friendly limit + suggest splitting; never silent truncation'],['Corrupt / non-PDF','Sign-styled validation error + retry'],
+ ['Password-protected','Prompt (never stored); wrong password → gentle retry'],['Non-text content','Low text yield → explain, offer cancel'],
+ ['Table/figure-heavy','Tables normalized; figures redrawn; captions teach'],['Math-heavy','Formulas whitelisted in lexical gate; plinths explain variables'],
+ ['Unsupported language','"I can read this, but I currently teach in English — build anyway?"'],['Pure narrative','Mind maps skipped per FR-602; Learn + Quiz still work'],
+ ['Duplicate upload','Hash match → reopen or rebuild'],['LLM timeout mid-build','Retry ×2 → honest error card; spawn stays playable if streamed'],
+ ['Gate failure','Regenerate ×2 → verified-claims template → flag; never publish unverified'],['Offline mid-session','Local save continues; banner; sync on reconnect'],
+ ['Low-end device','Auto-suggest Lite; 2D Expedition Map if no WebGL2'],['Popup during movement','Pointer lock released cleanly; keys never stick']];
+D.miles=[['M0 — Spike','2 wks','Voxel engine proof 128×128 @60 fps · one hardcoded PDF → manifest → popup','Golden path playable internally; perf floor met',P.stone],
+ ['M1 — MVP','6 wks','All P0 FRs · upload→pipeline→gates→world→popup→quiz→advancements→Codex→saves · EN only · guest mode','DoD passes on 10 diverse PDFs; 0 gate violations',P.grass],
+ ['M2 — Beta','4 wks','P1: Atlas, OCR, Librarian, TTS, touch/Lite, exports, streaks, AR UI · efficacy study','H1/H2 study run; NFRs at p95; crash-free ≥99%',P.gold],
+ ['M3 — Launch','4 wks','Hardening · legal name clearance · pricing/plans · onboarding polish · marketing site','Store-free web launch; support runbook; dashboards live',P.cyan],
+ ['Post-launch','—','P2: teacher dashboards · study parties · DOCX/PPTX/EPUB · Expeditions >256×256','Per separate PRDs',P.amethyst]];
+D.team=[['Frontend','2','1 engine-focused'],['Backend / AI','2','—'],['Technical artist','1','16×16 textures / UI'],['Designer','1','—'],['QA','1','—'],['PM / Legal','fractional','—']];
+D.dod=['Upload a 50-page text PDF → Coverage 100% → spawn playable ≤150 s (p95 rig)','World ≥100×100; a 150-word PDF still yields ≥100×100 Mini World',
+ 'Same PDF re-uploaded → identical layout (deterministic seed)','New Knowledge Ore → popup <150 ms with text, analogy, provenance; gate PASS',
+ 'Re-break 5 ores of the same learned KU → no additional popups','Concept with <3 relations → Learn + Quiz only; no empty map anywhere',
+ 'Rich concept → mind map pans/zooms; node click opens its card','Explain Simpler → measurably easier (grade ≤5), meaning preserved',
+ 'Advancement → toast → click opens a grounded insight popup','Quiz correct and wrong paths: feedback, explanations, XP; wrong never deducts',
+ 'Learn 60% of region 1 → Rune Door dissolves; Free Roam bypasses','15 KUs → Iron auto-upgrade → Insight Crystal breakable → advanced popup',
+ 'Codex lists discovered KUs with states; search/filter; reopen restores tab','Refresh mid-session → position, inventory, XP, states restored (≤10 s loss)',
+ 'Guardian with Diamond pickaxe → fail teaches 2 weak → retry → pass fires fireworks + certificate','Mute silences everything instantly; captions show visual cues',
+ 'Reduced-motion + readable-font + colorblind patterns verified','No WebGL2 → 2D Expedition Map completes the same learning loop',
+ '30-minute soak: no leaked listeners/loops, memory stable, autosaves intact','Art audit: zero Mojang assets/sounds/fonts detected'];
+D.risks=[['LLM hallucinates facts','M','H'],['Verbatim leakage','M','H'],['Trademark conflict on name','H','H'],['Cost/latency on huge PDFs','M','M'],
+ ['Novelty wears off','M','H'],['Mind maps feel forced/ugly','M','M'],['Low-end device performance','M','M'],['Dense PDFs teach poorly','M','H'],
+ ['Infringing uploads','M','M'],['Popup fatigue','L','M']];
+D.oq=['Public name: keep "E-Minecraft" pending legal, or pre-select a fallback?','LLM vendor(s) + zero-retention terms — final selection in M0?',
+ 'Pricing: free worlds/month cap + paid unlimited? When is $0.35 validated?','EN-only MVP confirmed; is Arabic P1 a launch blocker?',
+ 'Is 300 pages enough for the textbook persona, or Expeditions earlier?','Which OAuth providers at MVP (Google/Apple/Microsoft)?',
+ 'Pull the teacher dashboard (P2) into M3 for a school pilot?','Offline-first IndexedDB manifest caching — M2 or post-launch?'];
+D.gloss=[['KU','One teachable concept: text + analogy + quiz + optional map + provenance'],['Concept Graph','Typed node/edge map of the entire document'],
+ ['World Manifest','JSON of regions, blocks, placements, gates — the build contract'],['Knowledge Ore','Mineable block bound to a KU'],
+ ['Insight Payload','Teaching content attached to an advancement'],['Coverage Gate','Proof that 100% of substantive sections became KUs'],
+ ['Paraphrase Gate','Lexical + meaning + faithfulness + style verification'],['Cozy Mode','No-punishment gameplay ruleset'],
+ ['Guardian','Final friendly quiz golem'],['Codex / Atlas',"Learner's card collection / full mind-map view"]];
+D.inc=[['INC-01','Stage budgets sum 190 s vs ≤3 min p95 and 60 s p50 spawn','H'],['INC-02','Streaming spawn vs "publish only on full PASS"','H'],
+ ['INC-03','Mastery vs learned drives gates and tool tiers','H'],['INC-04','30 KUs mastered unreachable in the 1–25 KU band','H'],
+ ['INC-05','Spaced mastery ≥1 day vs single-session golden path','H'],['INC-06','"World Mastered" has two competing triggers','H'],
+ ['INC-07','Certificate export is P1 but required by P0 + MVP DoD','H'],['INC-08','Atlas is P1 but bound to P0 M key and popup button','H'],
+ ['INC-09','Beacon placement P0, beacon review P1','H'],['INC-10','Night Owl depends on the P1 day/night cycle','M'],
+ ['INC-11','P0 settings expose the P1 difficulty mode','M'],['INC-12','Mixed-priority rows (OCR, AR, Librarian, TTS)','M'],
+ ['INC-13','No teaching payload for ordinary block types','H'],['INC-14','XP label +25 vs KU-mastered award; +2 re-break missing','M'],
+ ['INC-15','Level curve cumulative vs per-level undefined','M'],['INC-16','Fixed 5/10-question quizzes vs tiny worlds','M'],
+ ['INC-17','≤6-word rule implies no 8-gram; whitelist precedence','M'],['INC-18','Exemplars carry two analogies / missing example','M'],
+ ['INC-19','"Original works" vs OFL fonts and CC0 audio','M'],['INC-20','100% gate vs ≥90% QA sampling','M'],
+ ['INC-21','Tablet-width DoD vs P1 touch controls','M'],['INC-22','Per-region vs global "already taught" scope','L'],
+ ['INC-23','Take Quiz button absent from FR-504','L'],['INC-24','Undo window vs 30-day soft delete','L'],
+ ['INC-25','Schema drift: levels/body_levels, hook/connection_hook','M'],['INC-26','State tables lack user/world scoping keys','M'],
+ ['INC-27','"8 hues + neutrals" vs 10 listed roles','L'],['INC-28','No KU ceiling vs 256×256 cap and 12-block spacing','H'],
+ ['INC-29','Radial tree spec vs non-tree example edge','L'],['INC-30','G1 denominator with OCR deferred','M'],
+ ['INC-31','Source deletion vs deterministic rebuild','M'],['INC-32','Lite preset P1 vs P0 performance floor','M'],
+ ['INC-33','Theming P1 vs P0 manifest theme field','M']];
+D.palette=[['Grass Green',P.grass,'Dominant world fields, brand E'],['Dirt Brown',P.dirt,'Popup headers, warm surfaces'],
+ ['Stone Gray',P.stone,'Buttons, neutral blocks'],['UI Silver',P.silver,'Inventory-style panel bodies'],
+ ['XP Green',P.xp,'XP bar, success, "Got it!"'],['Gold',P.gold,'Advancement titles, rewards, warnings'],
+ ['Diamond Cyan',P.cyan,'Mind-map edges, info, crystals'],['Redstone Red',P.red,'Danger, gentle wrong-answer flash'],
+ ['Deepslate','#2B2B33','Backgrounds, text on light'],['Obsidian Scrim','rgba(16,12,24,0.72)','Modal overlay']];
+
+/* ---------------- demo Knowledge Units ---------------- */
+const KUS={
+ light:{id:'ku_photosynthesis_light_reactions',title:'The Light Reactions',tex:'ore',pages:[12,14],conf:.93,advanced:false,
+  levels:{'8':"Inside every leaf, tiny panels called thylakoids catch sunlight. That energy splits water molecules apart, which releases the oxygen you're breathing right now. The captured energy gets packed into two carrier molecules, ATP and NADPH. Those batteries then power the next stage, the Calvin cycle, where sugar actually gets built. So the light reactions don't make food directly; they make the energy that makes food.",
+   '5':"Leaves catch sunlight like tiny solar panels. The sunlight splits water and lets out oxygen. It also charges two little energy batteries called ATP and NADPH. Later, the plant spends those batteries to build sugar.",
+   'eli5':"Sunlight hits the leaf. The leaf goes 'zap!' Water splits, oxygen floats out, and two tiny batteries fill up. The plant saves the batteries to cook its sugar later."},
+  analogy:'Solar panels charging batteries for a kitchen that cooks later.',
+  example:"The oxygen from a pond plant's bubbles comes from this water-splitting step.",
+  hook:'Follow the batteries: the Calvin Cycle ore is deeper in this forest.',hookTo:'calvin',
+  gate:{lexical:'pass',meaning_sim:.84,faithfulness:'pass',reading_grade:7.6},
+  map:{available:true,center:'cn_photosynthesis',nodes:[
+    {id:'cn_photosynthesis',label:'Photosynthesis',style:'grass'},{id:'cn_light',label:'Light Reactions',style:'ore'},
+    {id:'cn_calvin',label:'Calvin Cycle',style:'ore'},{id:'cn_thylakoid',label:'Thylakoids',style:'chapter'},
+    {id:'cn_atp',label:'ATP + NADPH',style:'crystal'},{id:'cn_oxygen',label:'Oxygen Out',style:'sign'},
+    {id:'cn_sugar',label:'Sugar Built',style:'sign'}],
+   edges:[{from:'cn_photosynthesis',to:'cn_light',label:'stage 1'},{from:'cn_photosynthesis',to:'cn_calvin',label:'stage 2'},
+    {from:'cn_light',to:'cn_thylakoid',label:'happens in'},{from:'cn_light',to:'cn_atp',label:'charges'},
+    {from:'cn_light',to:'cn_oxygen',label:'releases'},{from:'cn_atp',to:'cn_calvin',label:'powers'},
+    {from:'cn_calvin',to:'cn_sugar',label:'builds'}],depth:3},
+  quiz:[{q:'What do the light reactions hand over to the Calvin cycle?',
+    options:['Charged energy carriers (ATP and NADPH)','Finished sugar','Carbon dioxide','Chlorophyll'],correct:0,
+    exp:["Right — the light stage charges the 'batteries' the sugar-building stage spends.",'Sugar is built later, in the Calvin cycle — not here.',
+      "CO2 enters the Calvin cycle; the light stage doesn't produce it.","Chlorophyll captures light; it isn't passed on as a product."],page:14},
+   {q:'True or false: the light reactions build sugar directly.',options:['True','False'],correct:1,
+    exp:['Not quite — they make the energy that makes food.','Correct — they charge carriers; sugar comes later.'],page:14}]},
+ calvin:{id:'ku_calvin_cycle',title:'The Calvin Cycle',tex:'crystal',pages:[14,15],conf:.88,advanced:true,
+  levels:{'8':"This is the kitchen the batteries were charged for. The Calvin cycle takes the ATP and NADPH made by the light reactions and spends them to build sugar. No sunlight is needed at this bench — the energy already arrived in the carriers. That is why the two stages are separate: one collects energy, the other uses it to construct food. If the light stage stops charging, this stage runs out of power and sugar building slows.",
+   '5':"The Calvin cycle is the sugar kitchen. It spends the ATP and NADPH batteries from the light stage. It builds sugar from them. It does not need light itself — it needs the batteries.",
+   'eli5':"The plant takes its full batteries into the kitchen and cooks sugar with them. No sun needed in the kitchen — just batteries."},
+  analogy:'A kitchen running on batteries charged outside by solar panels.',
+  example:'The sugar a plant builds is constructed here, not in the light stage.',
+  hook:'Back up the path: the Light Reactions ore charges every battery you spend here.',hookTo:'light',
+  gate:{lexical:'pass',meaning_sim:.81,faithfulness:'pass',reading_grade:7.9},
+  map:{available:true,center:'cn_calvin',nodes:[{id:'cn_calvin',label:'Calvin Cycle',style:'grass'},
+    {id:'cn_atp',label:'ATP + NADPH',style:'crystal'},{id:'cn_light',label:'Light Reactions',style:'ore'},
+    {id:'cn_sugar',label:'Sugar Built',style:'sign'},{id:'cn_photosynthesis',label:'Photosynthesis',style:'chapter'}],
+   edges:[{from:'cn_calvin',to:'cn_sugar',label:'builds'},{from:'cn_atp',to:'cn_calvin',label:'powers'},
+    {from:'cn_light',to:'cn_atp',label:'charges'},{from:'cn_photosynthesis',to:'cn_calvin',label:'stage 2'}],depth:2},
+  quiz:[{q:'What powers the Calvin cycle?',options:['ATP and NADPH from the light reactions','Direct sunlight on the sugar bench','Oxygen released by water splitting','Chlorophyll molecules'],correct:0,
+   exp:['Correct — the carriers arrive charged and are spent here.','Light is captured in the other stage.','Oxygen leaves the plant; it does not power this stage.','Chlorophyll captures light earlier.'],page:14}]},
+ narrative:{id:'ku_narrative_sample',title:'A Narrative Passage',tex:'chapter',pages:[3,3],conf:.71,advanced:false,skipCase:true,
+  levels:{'8':"This part of your document tells a story rather than laying out connected ideas. You follow one thread from beginning to end, so there is nothing to branch. Your popup keeps the explanation and the quick check, and leaves the map out on purpose. A map here would be decoration, not understanding — so the tab simply is not shown.",
+   '5':"This part is a story. It goes in one line from start to end. There is nothing to branch, so no map is drawn. You still get the explanation and a quick question.",
+   'eli5':"It's a story! One line, start to finish. No map needed — just read and answer."},
+  analogy:'A single-path corridor: useful to walk, pointless to map.',
+  example:'Pure narrative prose in a source document produces Learn + Quiz only.',
+  hook:'When a document does branch, the Mind Map tab appears automatically.',hookTo:null,
+  gate:{lexical:'pass',meaning_sim:.78,faithfulness:'pass',reading_grade:6.4},
+  map:{available:false,reason:'fewer_than_3_related_concepts'},
+  quiz:[{q:'True or false: a skipped mind map means the concept failed to generate.',options:['True','False'],correct:1,
+   exp:['No — the KU is fine; only the map is omitted.','Correct — the skip rule hides the tab and logs the reason. The Learn tab is unaffected.'],page:3}]}
+};
+
+/* ============================================================================
+   ARTBOARDS
+   ========================================================================== */
+function frame(ab,inner){
+  const w=ab.w,h=ab.h;
+  let s=rect(0,0,w,h,BG2());
+  if(S.grid)s+=rect(0,0,w,h,'url(#bp)');
+  s+=rect(0,0,w,h,'none','')+ '<rect x="0" y="0" width="'+w+'" height="'+h+'" fill="none" stroke="#000" stroke-width="4"/>';
+  s+=rect(2,2,w-4,66,'url(#hdr)')+rect(2,2,w-4,2,'rgba(255,255,255,.26)')+rect(2,66,w-4,2,'rgba(0,0,0,.6)');
+  s+=useTex('grass',18,16,38,38);
+  s+=head(70,20,ab.title,3.1,'#FFFFFF');
+  s+=T(70,58,ab.sub,{size:11.5,fill:'#F0DFC8',op:.92});
+  const idw=chipW(ab.id)+4;
+  s+=chip(w-idw-18,14,ab.id,P.gold,{h:22,size:11});
+  s+=chip(w-idw-18,40,ab.tag,A(),{h:20,size:10});
+  s+=inner;
+  s+=rect(2,h-24,w-4,22,'rgba(0,0,0,.4)');
+  s+=T(16,h-9,'E-MINECRAFT DESIGN FILE v1.0.0  ·  '+ab.id+'  ·  SOURCE: PRD §'+ab.tag.replace(/[^\d.,§ ]/g,'').trim(),{size:10,fill:'#8E88A2'});
+  s+=T(w-16,h-9,'ORIGINAL ASSETS ONLY · NO MOJANG TEXTURES, SOUNDS OR FONTS',{size:10,fill:'#8E88A2',anchor:'end'});
+  return s;
+}
+function sec(x,y,txt,w){let s=head(x,y,txt,1.9,A()).svg;s+=rect(x,y+18,w||300,2,'rgba(255,255,255,.12)');return s;}
+function card(x,y,w,h,title,body,o){o=o||{};let s=panel(x,y,w,h,o.bg||SUR());
+  s+=rect(x+2,y+2,w-4,24,o.strip||shade(A(),-.42));
+  s+=T(x+10,y+18,title,{size:11.5,weight:700,fill:'#fff',clip:w-20});
+  if(body){const p=para(x+12,y+44,w-24,body,{size:o.size||12,fill:o.fill||DIM});s+=p.svg;}
+  return s;}
+
+/* --- AB-01 cover --- */
+function ab01(){const w=1200,h=880;let s='';
+  s+=rect(24,86,w-48,300,'url(#sky)');
+  s+=panorama(24,86,w-48,300,S.seed);
+  s+=rect(24,86,w-48,300,'none','')+'<rect x="24" y="86" width="'+(w-48)+'" height="300" fill="none" stroke="#000" stroke-width="3"/>';
+  // lockup
+  const u=7.2,gh=7*u;const gx=70,gy=150;
+  s+=useTex('grass',gx,gy,gh,gh,' class="'+(S.glow>0?'emis':'')+'"');
+  s+='<rect x="'+gx+'" y="'+gy+'" width="'+gh+'" height="'+gh+'" fill="none" stroke="#000" stroke-width="3"/>';
+  s+=px('-',gx+gh+u*1.4,gy,u,'#FFFFFF').svg;
+  s+=px('MINECRAFT',gx+gh+u*7.2,gy,u,'#FFFFFF').svg;
+  s+=T(gx+2,gy+gh+34,'Education, block by block.',{size:19,weight:700,fill:P.gold});
+  s+=T(gx+2,gy+gh+60,'Mine knowledge. Craft understanding.',{size:14,fill:'#EFE6D8',italic:true});
+  s+=chip(w-330,110,'DESIGN FILE · 17 ARTBOARDS',P.gold,{h:26,size:12});
+  s+=chip(w-330,144,'PRD v1.0.0 → ERP BASELINE',A(),{h:26,size:12});
+  s+=chip(w-330,178,'83 REQUIREMENTS TRACED',B(),{h:26,size:12});
+  s+=chip(w-330,212,'ZERO MOJANG ASSETS',P.red,{h:26,size:12});
+  let y=410;
+  s+=sec(24,y,'THE ONE-LINER',600);y+=32;
+  const ol=para(24,y+14,720,'Upload any PDF → an AI reads all of it → it builds a playable Minecraft-style voxel world (100×100 or bigger) → every new block you break and every advancement you earn teaches you the PDF in a friendly, original way — with interactive mind maps, quizzes, and Minecraft-style popups.',{size:15,fill:TXT,lh:23});
+  s+=ol.svg;y+=ol.h+30;
+  s+=sec(24,y,'DOCUMENT CONTROL',600);y+=28;
+  const t=tbl(24,y,720,[{k:'a',label:'FIELD',w:200,color:A(),weight:700},{k:'b',label:'VALUE',w:520,wrap:true}],D.meta.map(m=>({a:m[0],b:m[1]})),{rowH:26});
+  s+=t.svg;
+  let ry=410;
+  s+=sec(770,ry,'PRODUCT GOALS',400);ry+=28;
+  D.goals.forEach((g,i)=>{const cy=ry+i*62;
+    s+=panel(770,cy,406,54,SUR());s+=rect(772,cy+2,4,50,CHART[i]);
+    s+=T(784,cy+20,g[0],{size:12,weight:700,fill:CHART[i]});
+    s+=T(816,cy+20,fitText(g[1],346,11.5,400),{size:11.5,fill:TXT});
+    s+=T(784,cy+42,fitText(g[2],380,11,700),{size:11,weight:700,fill:P.gold});});
+  ry+=D.goals.length*62+14;
+  s+=sec(770,ry,'HYPOTHESES · NOT ASSERTED FACTS',400);ry+=30;
+  D.hyp.forEach((hh,i)=>{s+=chip(770,ry+i*30,hh[0],CHART[i+3],{w:40,h:22});s+=T(820,ry+i*30+15,fitText(hh[1],352,11.5,400),{size:11.5,fill:DIM});});
+  return {w,h,body:s};
+}
+function panorama(x,y,w,h,seed){
+  const r=rng(seed);let s='';
+  const sunX=x+w*0.78,sunY=y+52;
+  s+=rect(sunX,sunY,34,34,P.gold,' class="'+(S.glow>0?'emis':'')+'"');
+  for(let i=0;i<7;i++){const cx=x+r()*w,cy=y+18+r()*70,cw=40+r()*80;
+    s+=rect(cx,cy,cw,10,'rgba(255,255,255,.14)')+rect(cx+10,cy-8,cw-24,8,'rgba(255,255,255,.1)');}
+  const layers=[{o:.35,base:.62,c:shade(TH().biomes[0],-.28)},{o:.6,base:.72,c:shade(TH().biomes[1],-.16)},{o:1,base:.84,c:TH().biomes[0]}];
+  layers.forEach((L,li)=>{const cell=16;let prev=h*L.base;
+    for(let i=0;i<=w/cell;i++){const t=i/(w/cell);const hh=h*L.base+Math.sin(t*7+li*2+seed%7)*16+Math.sin(t*17+li)*7;
+      const bh=h-hh;const bx=x+i*cell;
+      s+=rect(bx,y+hh,cell,bh,shade(P.dirt,-.18+li*.08));
+      s+=rect(bx,y+hh,cell,7,shade(L.c,(r()-.5)*.06));
+      if(li===2&&r()>.86){s+=useTex('ore',bx,y+hh+18,cell,cell);}
+      if(li===2&&r()>.93){const th=34+r()*22;s+=rect(bx+5,y+hh-th,6,th,'#6B4A2A');
+        s+=rect(bx-4,y+hh-th-20,24,20,shade(P.grass,-.16))+rect(bx,y+hh-th-28,16,10,shade(P.grass,-.06));}
+      prev=hh;}});
+  s+=rect(x,y+h-14,w,14,'rgba(0,0,0,.35)');
+  return s;
+}
+/* --- AB-02 colour --- */
+function ab02(){const w=1200,h=920;let s='';let y=100;
+  s+=sec(24,y,'SUBJECT-LOCKED PALETTE · 8 HUES + NEUTRALS',700);y+=30;
+  D.palette.forEach((p,i)=>{const cx=24+(i%5)*232,cy=y+Math.floor(i/5)*168;
+    s+=panel(cx,cy,214,150,SUR());
+    const isScrim=p[1].startsWith('rgba');
+    s+=rect(cx+8,cy+8,198,68,isScrim?'#100C18':p[1]);
+    if(isScrim)s+=rect(cx+8,cy+8,198,68,'rgba(16,12,24,.72)');
+    if(S.pattern&&!isScrim)s+=rect(cx+8,cy+8,198,68,'url(#cb)',{op:.35});
+    s+='<rect x="'+(cx+8)+'" y="'+(cy+8)+'" width="198" height="68" fill="none" stroke="#000" stroke-width="2"/>';
+    s+=T(cx+10,cy+96,p[0],{size:13,weight:700,fill:TXT,clip:194});
+    s+=T(cx+10,cy+114,p[1].toUpperCase(),{size:11.5,fill:p[1].startsWith('rgba')?P.amethyst:p[1],weight:700});
+    s+=T(cx+10,cy+134,fitText(p[2],194,10.5,400),{size:10.5,fill:DIM});});
+  y+=350;
+  s+=sec(24,y,'EXTENDED CHART HUES · DERIVED FOR DATA ONLY',700);
+  s+=T(24,y+34,'Mineral-derived, luminance-separated and pattern-coded so six to eight series stay readable without colour.',{size:11.5,fill:DIM});
+  y+=48;
+  const ext=[['Amethyst',P.amethyst],['Copper',P.copper],['Lapis',P.lapis],['Quartz',P.quartz],['Grass',P.grass],['Diamond',P.cyan],['Gold',P.gold],['Redstone',P.red]];
+  ext.forEach((e,i)=>{const cx=24+i*145;
+    s+=panel(cx,y,132,86,SUR())+rect(cx+8,y+8,116,40,e[1]);
+    if(S.pattern)s+=rect(cx+8,y+8,116,40,'url(#cb)',{op:.3});
+    s+='<rect x="'+(cx+8)+'" y="'+(y+8)+'" width="116" height="40" fill="none" stroke="#000" stroke-width="2"/>';
+    s+=T(cx+10,y+66,e[0],{size:11.5,weight:700,fill:TXT});s+=T(cx+10,y+80,e[1],{size:10,fill:DIM});});
+  y+=110;
+  s+=sec(24,y,'CONTRAST PAIRINGS · WCAG 2.1 AA',700);y+=30;
+  const pairs=[['Body on Deepslate','#EDEAF4','#2B2B33','13.9:1'],['Pixel title on Dirt','#FFFFFF','#9B6A3C','4.9:1'],
+   ['XP label on Deepslate',P.xp,'#2B2B33','11.2:1'],['Gold on Deepslate',P.gold,'#2B2B33','11.6:1'],
+   ['Ink on Silver','#20202A','#C6C6C6','11.4:1'],['Cyan chip on Deepslate',P.cyan,'#2B2B33','10.8:1']];
+  pairs.forEach((p,i)=>{const cx=24+(i%3)*390,cy=y+Math.floor(i/3)*74;
+    s+=panel(cx,cy,372,62,p[2])+T(cx+14,cy+28,p[0],{size:14,weight:700,fill:p[1]});
+    s+=T(cx+14,cy+48,'Ratio '+p[3]+' · passes AA for body and UI',{size:10.5,fill:p[1],op:.8});});
+  y+=160;
+  s+=card(24,y,1152,64,'SEMANTIC TONES','Success = XP Green · Warning = Gold · Danger = Redstone Red (gentle flash only) · Information = Diamond Cyan. Never colour alone: every ore carries a distinct silhouette and an optional diagonal pattern overlay (FR-1103).',{strip:shade(P.red,-.4)});
+  return {w,h,body:s};
+}
+/* --- AB-03 type & chrome --- */
+function ab03(){const w=1200,h=940;let s='';let y=100;
+  s+=sec(24,y,'DISPLAY FACE · BITMAP GEOMETRY',700);y+=32;
+  s+=panel(24,y,760,150,SUR());
+  s+=px('ABCDEFGHIJKLM',40,y+18,3.2,A()).svg;
+  s+=px('NOPQRSTUVWXYZ',40,y+62,3.2,A()).svg;
+  s+=px('0123456789 -+/%!',40,y+106,3.2,P.gold).svg;
+  s+=card(800,y,376,150,'TYPOGRAPHY RULES','Display: open pixel face (Silkscreen / Jersey 10, OFL). Body: readable sans with an Atkinson Hyperlegible toggle. Pixel text is always ≥16 px effective with a 2 px dark drop-shadow. In this file every pixel glyph is emitted as vector rectangles, so exported art keeps its letterforms exactly.',{strip:shade(P.amethyst,-.35)});
+  y+=170;
+  s+=sec(24,y,'BODY SCALE',700);y+=30;
+  const sizes=[[24,'Region title'],[19,'Popup concept name'],[16,'Learn body — minimum'],[14,'Secondary copy'],[12,'Table cell'],[10.5,'Chip / caption']];
+  sizes.forEach((sz,i)=>{const cy=y+i*36;s+=T(24,cy+18,sz[1]+' — '+sz[0]+'px',{size:sz[0],fill:TXT,weight:i<2?700:400});
+    s+=T(700,cy+18,'px '+sz[0],{size:11,fill:DIM});});
+  y+=sizes.length*36+16;
+  s+=sec(24,y,'CHROME GRAMMAR · 3-SLICE BEVEL, ZERO RADIUS',760);y+=32;
+  const bx=24,by=y;
+  s+=panel(bx,by,240,150,P.silver,{light:'#FFFFFF',dark:'#5A5A5A'});
+  s+=T(bx+12,by+28,'BEVEL ANATOMY',{size:12,weight:700,fill:'#20202A'});
+  s+=T(bx+12,by+52,'2px black outline',{size:11.5,fill:'#33333F'});
+  s+=T(bx+12,by+72,'light #FFFFFF top-left',{size:11.5,fill:'#33333F'});
+  s+=T(bx+12,by+92,'dark #3F3F3F bottom-right',{size:11.5,fill:'#33333F'});
+  s+=T(bx+12,by+112,'border-radius: 0 everywhere',{size:11.5,fill:'#33333F'});
+  s+=T(bx+12,by+132,'tooltips: #2D0A63 border',{size:11.5,fill:'#33333F'});
+  const states=[['DEFAULT',P.stone,'def'],['HOVER','#6E86C8','hover'],['PRESS',P.stone,'press'],['XP ACTION','#4FA82E','def'],['DISABLED','#5E5E5E','def']];
+  states.forEach((st,i)=>{const cx=290+i*176;
+    s+=mcBtn(cx,by,160,44,st[0],{bg:st[1],state:st[2],fg:i===4?'#9E9E9E':'#fff'});
+    s+=T(cx,by+64,'state '+i,{size:10.5,fill:DIM});});
+  s+=panel(290,by+82,340,68,P.tip,{light:'#6B3FBF',dark:'#160538'});
+  s+=T(304,by+108,'Insight Crystal',{size:13,weight:700,fill:'#fff'});
+  s+=T(304,by+130,'Advanced concept · Iron pickaxe required',{size:11.5,fill:P.amethyst});
+  s+=panel(650,by+82,240,68,'#161420');
+  s+=rect(658,by+96,224,14,'#0C0A12');s+=rect(658,by+96,140,14,P.dirt);
+  s+=T(658,by+134,'Scrollbar: stone track, dirt thumb',{size:11,fill:DIM});
+  y+=170;
+  s+=sec(24,y,'TEXTURE LIBRARY · ORIGINAL 16×16, RENDERED AT '+S.tex+'×',900);y+=32;
+  const lib=['grass','dirt','stone','silver','deepslate','planks','gold','iron','diamond','amethyst','sign','bedrock'];
+  lib.forEach((t,i)=>{const cx=24+i*96,sz=16*S.tex;
+    s+=useTex(t,cx,y,sz,sz);s+='<rect x="'+cx+'" y="'+y+'" width="'+sz+'" height="'+sz+'" fill="none" stroke="#000" stroke-width="2"/>';
+    if(S.labels)s+=T(cx,y+sz+16,t,{size:10,fill:DIM,clip:92});});
+  y+=16*S.tex+34;
+  s+=card(24,y,1152,62,'ART DIRECTION','All textures are hand-authored in a Minecraft-inspired voxel idiom and generated here as seeded geometry — no Mojang textures, sounds, fonts, code or logo. An art audit is required before any public build (DoD-20).',{strip:shade(P.grass,-.4)});
+  return {w,h,body:s};
+}
+/* --- AB-04 blocks --- */
+function ab04(){const w=1200,h=1000;let s='';let y=100;
+  s+=sec(24,y,'BLOCK TAXONOMY · CLICK ANY BLOCK TO OPEN ITS LIVE POPUP',900);y+=34;
+  D.blocks.forEach((b,i)=>{const cx=24+(i%3)*392,cy=y+Math.floor(i/3)*236;
+    const sz=16*S.tex;
+    s+='<g data-block="'+b[0]+'" tabindex="0" role="button" aria-label="'+esc(b[1])+'">';
+    s+=panel(cx,cy,372,216,SUR());
+    s+=rect(cx+2,cy+2,4,212,CHART[i%8]);
+    s+=useTex(b[0],cx+16,cy+16,sz,sz);
+    s+='<rect x="'+(cx+16)+'" y="'+(cy+16)+'" width="'+sz+'" height="'+sz+'" fill="none" stroke="#000" stroke-width="2"/>';
+    s+=useTex(b[0],cx+16+sz+12,cy+16,32,32);
+    s+=T(cx+16+sz+12,cy+62,'2× in-world',{size:9.5,fill:DIM});
+    const tx=cx+16+sz+58;
+    s+=T(tx,cy+30,fitText(b[1],372-(tx-cx)-16,14,700),{size:14,weight:700,fill:TXT});
+    s+=chip(cx+16,cy+sz+28,b[5]+' XP',b[5]==='—'?P.stone:P.xp,{h:20,size:10});
+    s+=T(cx+16,cy+sz+66,fitText(b[2],340,11.5,400),{size:11.5,fill:DIM});
+    s+=T(cx+16,cy+sz+86,'MEANING · '+b[3],{size:11,fill:A(),weight:700});
+    s+=T(cx+16,cy+sz+104,fitText('TRIGGER · '+b[4],340,11,400),{size:11,fill:TXT});
+    s+='</g>';});
+  y+=3*236+8;
+  s+=sec(24,y,'BREAK FEEL · FR-405',700);y+=30;
+  for(let i=0;i<10;i++){const cx=24+i*74;
+    s+=useTex('ore',cx,y,64,64);
+    const r=rng(S.seed+i*31);let cr='';
+    for(let k=0;k<(i+1)*3;k++){const px2=(r()*16)|0,py=(r()*16)|0;cr+=rect(px2,py,1+(r()>.7?1:0),1,'rgba(0,0,0,'+(0.35+i*0.05)+')');}
+    s+='<g transform="translate('+cx+','+y+') scale(4)" shape-rendering="crispEdges">'+cr+'</g>';
+    s+='<rect x="'+cx+'" y="'+y+'" width="64" height="64" fill="none" stroke="#000" stroke-width="2"/>';
+    s+=T(cx,y+80,'stage '+(i+1),{size:10,fill:DIM});}
+  y+=104;
+  s+=card(24,y,560,86,'PLACEMENT RULES · FR-406','Decorative blocks are placeable. Knowledge Ores are not — they are curriculum, not inventory. Beacons of Recall are placeable to create personal review points.',{strip:shade(P.cyan,-.4)});
+  s+=card(616,y,560,86,'RE-BREAK RULE · FR-402','First break of a type in a region, or any Knowledge Ore, opens the popup. Re-breaking a learned ore gives +2 XP and particles only. Per-type "already taught" state persists.',{strip:shade(P.gold,-.4)});
+  return {w,h,body:s};
+}
+/* --- AB-05 popup spec --- */
+function ab05(){const w=1200,h=1020;let s='';let y=100;
+  s+=sec(24,y,'KNOWLEDGE POPUP · PIXEL-LEVEL SPEC §10.4',900);y+=34;
+  const px0=60,py0=y,PW=640,PH=480;
+  s+=panel(px0,py0,PW,PH,P.silver,{light:'#FFFFFF',dark:'#5A5A5A'});
+  s+=rect(px0+2,py0+2,PW-4,48,'url(#hdr)');
+  s+=useTex('ore',px0+10,py0+10,32,32);
+  s+=px('THE LIGHT REACTIONS',px0+52,py0+18,2.1,'#FFFFFF').svg;
+  s+=mcBtn(px0+PW-34,py0+12,24,24,'X',{u:1.2});
+  const tabs=['LEARN','MIND MAP','QUIZ'];let tx=px0+8;
+  tabs.forEach((t,i)=>{const tw=chipW(t)+34;s+=panel(tx,py0+56,tw,i===0?30:26,i===0?P.silver:'#9E9E9E',{light:i===0?'#fff':'#E4E4E4',dark:i===0?'#7A7A7A':'#5E5E5E'});
+    s+=T(tx+12,py0+(i===0?76:74),t,{size:11,weight:700,fill:i===0?'#1B1B1B':'#2A2A2A'});tx+=tw+4;});
+  s+=rect(px0+8,py0+86,PW-16,1,'#7A7A7A');
+  const body=KUS.light.levels['8'];
+  const bp=para(px0+18,py0+112,PW-40,body,{size:14,fill:'#20202A',lh:20});s+=bp.svg;
+  let by=py0+112+bp.h+8;
+  s+=sign(px0+18,by,PW-40,52,['💡 Think of it like solar panels charging batteries','for a kitchen that cooks later.'],{size:12.5});by+=66;
+  s+=chip(px0+18,by,'📄 Based on pages 12–14',P.cyan,{h:22,size:11,bg:'#2B2B33'});
+  s+=chip(px0+220,by,'GATE: PASS · grade 7.6',P.xp,{h:22,size:11,bg:'#2B2B33'});by+=32;
+  s+=panel(px0+18,by,PW-40,40,'#2B2B33');
+  s+=T(px0+30,by+25,'This connects to the Calvin Cycle — deeper in this forest.',{size:12,fill:'#EFEAF8',clip:PW-140});
+  s+=mcBtn(px0+PW-118,by+8,90,24,'COMPASS',{u:1.1,bg:P.amethyst});by+=52;
+  s+=mcBtn(px0+18,by,190,36,'GOT IT! +25 XP',{bg:'#4FA82E',u:1.3});
+  s+=mcBtn(px0+216,by,190,36,'EXPLAIN SIMPLER',{u:1.3});
+  s+=mcBtn(px0+414,by,190,36,'TAKE QUIZ',{u:1.3});
+  if(S.guides){
+    const g=(x1,y1,x2,y2,label,lx,ly)=>arrow(x1,y1,x2,y2,P.gold,true)+T(lx,ly,label,{size:10.5,fill:P.gold,weight:700});
+    s+=g(px0+PW,py0+26,px0+PW+70,py0+26,'header 48px',px0+PW+76,py0+30);
+    s+=g(px0+42,py0+26,px0+PW+70,py0+70,'icon 32×32 bob',px0+PW+76,py0+74);
+    s+=g(px0+PW,py0+70,px0+PW+70,py0+112,'tabs · map hidden if skipped',px0+PW+76,py0+116);
+    s+=g(px0+PW,py0+150,px0+PW+70,py0+160,'body ≤120 words @16–18px',px0+PW+76,py0+164);
+    s+=g(px0+PW,by-70,px0+PW+70,by-60,'analogy = wooden sign',px0+PW+76,by-56);
+    s+=g(px0+PW,by-38,px0+PW+70,by-20,'provenance chip · pages only',px0+PW+76,by-16);
+    s+=g(px0+PW,by+18,px0+PW+70,by+30,'MC buttons · hover light-blue',px0+PW+76,by+34);
+    s+='<path d="M'+px0+' '+(py0+PH+16)+'H'+(px0+PW)+'" stroke="'+P.cyan+'" stroke-width="2"/>';
+    s+=T(px0+PW/2,py0+PH+34,'640 × 480 logical · integer-scaled · max 90vw / 85vh',{size:11,fill:P.cyan,anchor:'end'});
+  }
+  y+=PH+60;
+  s+=sec(24,y,'BEHAVIOUR CONTRACT',900);y+=30;
+  const beh=[['Entrance','scale 0.92 → 1.0 over 120 ms + "pop"'],['Latency','<150 ms for pre-fetched KUs (NFR-04)'],
+   ['Focus','trapped for keyboard users; E / Esc closes; never auto-closes'],['World','paused while open; movement keys released cleanly on close'],
+   ['Tabs','state remembered per KU; Codex reopen restores last tab'],['Quiz','correct → green flash + orb + XP fly; wrong → 2px shake + hint'],
+   ['Disclosure','"AI-generated study aid — verify with your source."'],['Skip','Mind Map tab hidden entirely when {available:false}']];
+  beh.forEach((b,i)=>{const cx=24+(i%2)*588,cy=y+Math.floor(i/2)*58;
+    s+=panel(cx,cy,564,50,SUR())+rect(cx+2,cy+2,4,46,CHART[i]);
+    s+=T(cx+14,cy+20,b[0].toUpperCase(),{size:10.5,weight:700,fill:CHART[i],ls:.6});
+    s+=T(cx+14,cy+38,fitText(b[1],536,12,400),{size:12,fill:TXT});});
+  y+=4*58+14;
+  s+=card(24,y,1152,60,'TRY IT LIVE','Click any block on AB-04, any ore on AB-10, or any advancement row on AB-08. The real popup opens with tabs, Explain Simpler (grade 8 → 5 → Like I\'m 5), a working quiz with per-option explanations, XP, and advancement toasts.',{strip:shade(P.xp,-.45)});
+  return {w,h,body:s};
+}
+/* --- AB-06 HUD & screens --- */
+function ab06(){const w=1200,h=880;let s='';let y=100;
+  s+=sec(24,y,'WORLD HUD §10.3',760);y+=32;
+  const hx=24,hy=y,hw=760,hh=420;
+  s+=rect(hx,hy,hw,hh,'url(#sky)');s+=panorama(hx,hy,hw,hh,S.seed+7);
+  s+='<rect x="'+hx+'" y="'+hy+'" width="'+hw+'" height="'+hh+'" fill="none" stroke="#000" stroke-width="3"/>';
+  s+=panel(hx+12,hy+12,132,92,'#1B1922');
+  TH().biomes.forEach((b,i)=>{s+=rect(hx+18+(i%2)*60,hy+18+Math.floor(i/2)*38,56,34,b);});
+  s+=rect(hx+76,hy+58,6,6,'#fff');
+  s+=T(hx+12,hy+118,'minimap · chapter-coloured',{size:10,fill:'#EFE6D8'});
+  s+=mcBtn(hx+hw-118,hy+12,44,32,'🔊',{u:1.4});s+=mcBtn(hx+hw-68,hy+12,44,32,'⚙',{u:1.4});
+  s+=panel(hx+hw-268,hy+56,244,58,'#262231');
+  s+=T(hx+hw-256,hy+76,'Advancement made!',{size:11,weight:700,fill:P.gold});
+  s+=T(hx+hw-256,hy+96,'Knowledge Is Power',{size:12,fill:'#fff'});
+  s+=useTex('ore',hx+hw-62,hy+66,32,32);
+  s+=panel(hx+12,hy+140,250,44,'#1B1922');
+  s+=T(hx+24,hy+167,'Forest of Cells: learn 3/8',{size:12.5,fill:TXT});
+  s+=rect(hx+hw/2-9,hy+hh/2-1,18,2,'#fff')+rect(hx+hw/2-1,hy+hh/2-9,2,18,'#fff');
+  s+=T(hx+hw/2+16,hy+hh/2+4,'crosshair',{size:10,fill:'#EFE6D8'});
+  const bx=hx+hw/2-190,byy=hy+hh-96;
+  s+=bar(bx,byy,380,14,.42,P.xp);s+=T(bx+190,byy-6,'Lv 4',{size:11,weight:700,fill:P.xp,anchor:'middle'});
+  const slots=['pickaxe','grass','dirt','stone','planks','beacon','shelf','chest','sign'];
+  slots.forEach((sl,i)=>{const cx=bx+i*42;
+    s+=panel(cx,byy+22,40,40,'#8B8B8B',{light:'#E8E8E8',dark:'#4A4A4A'});
+    if(sl==='pickaxe')s+=pickaxe(cx+4,byy+26,32,'iron');else s+=useTex(sl,cx+6,byy+28,28,28);
+    if(i===0)s+='<rect x="'+cx+'" y="'+(byy+22)+'" width="40" height="40" fill="none" stroke="#fff" stroke-width="3"/>';});
+  s+=T(bx,byy+78,'hotbar · 9 beveled slots · pickaxe tier, decoratives, beacon, codex, compass',{size:10,fill:'#EFE6D8'});
+  let ry=132;
+  s+=sec(808,ry,'SCREEN INVENTORY',360);ry+=30;
+  D.screens.forEach((sc,i)=>{const cy=ry+i*40;
+    s+=panel(808,cy,368,34,SUR());
+    s+=T(820,cy+21,fitText(sc[0],210,12,700),{size:12,weight:700,fill:TXT});
+    s+=priChip(1096,cy+8,sc[1]);});
+  ry+=D.screens.length*40+16;
+  y=Math.max(y+hh+30,ry);
+  s+=sec(24,y,'AUDIO §10.8 · ORIGINAL OR CC0 ONLY',900);y+=30;
+  const at=tbl(24,y,1152,[{k:'a',label:'EVENT',w:220,color:A(),weight:700},{k:'b',label:'SOUND',w:700,wrap:true},{k:'c',label:'DEFAULT',w:232,color:P.gold}],
+    D.audio.map(a=>({a:a[0],b:a[1],c:a[2]})),{rowH:28});s+=at.svg;y+=at.h+18;
+  s+=card(24,y,1152,66,'SOUND POLICY','One always-visible master mute, top-right, sound on by default at 60%. Every sound is tied to a visible event. Captions mode replaces cues with visual pulses (FR-1102). The advancement chime is an original 3-note ding — explicitly not Minecraft\'s.',{strip:shade(P.copper,-.4)});
+  return {w,h,body:s};
+}
+/* --- AB-07 toast & tree --- */
+function ab07(){const w=1200,h=900;let s='';let y=100;
+  s+=sec(24,y,'ADVANCEMENT TOAST §10.5',700);y+=32;
+  const tx=24,ty=y;
+  s+=panel(tx,ty,320,64,'#262231',{light:'rgba(255,255,255,.18)',dark:'rgba(0,0,0,.65)'});
+  s+=useTex('ore',tx+10,ty+16,32,32);
+  s+=T(tx+52,ty+26,'Advancement made!',{size:12,weight:700,fill:P.gold});
+  s+=T(tx+52,ty+46,'Knowledge Is Power',{size:13,fill:'#fff'});
+  if(S.guides){
+    s+=arrow(tx+320,ty+16,tx+400,ty+16,P.gold,true)+T(tx+406,ty+20,'320 × 64 · slide-in 200 ms',{size:11,fill:P.gold});
+    s+=arrow(tx+320,ty+44,tx+400,ty+44,P.gold,true)+T(tx+406,ty+48,'dwell 5 s · hover pauses · max 3 stacked',{size:11,fill:P.gold});
+    s+=arrow(tx+26,ty+64,tx+26,ty+96,P.gold,true)+T(tx+34,ty+100,'32×32 icon · original chime · click → insight popup',{size:11,fill:P.gold});
+  }
+  s+=card(760,ty,416,140,'INSIGHT PAYLOAD · FR-702','Every advancement carries a friendly, paraphrased bigger-picture teaching moment: a chapter summary, a cross-chapter connection, or a study strategy tied to actual progress. Clicking the toast opens the Knowledge Popup pre-filled with that insight. Major advancements auto-open it.',{strip:shade(P.gold,-.42)});
+  y+=170;
+  s+=sec(24,y,'ADVANCEMENT TREE · TASK → GOAL → CHALLENGE',900);y+=34;
+  const nodes=[{x:120,y:y+70,t:'task',n:'Getting an Education',e:true,tex:'grass'},
+   {x:330,y:y+70,t:'task',n:'Knowledge Is Power',e:true,tex:'ore'},
+   {x:540,y:y+30,t:'goal',n:'Bookworm',e:true,tex:'shelf'},
+   {x:540,y:y+120,t:'goal',n:'Curious Mind',e:false,tex:'chest'},
+   {x:760,y:y+70,t:'goal',n:'Chapter Champion',e:false,tex:'chapter'},
+   {x:980,y:y+70,t:'challenge',n:'World Mastered',e:false,tex:'gold'}];
+  [[0,1],[1,2],[1,3],[2,4],[3,4],[4,5]].forEach(([a,b])=>{
+    s+='<path d="M'+(nodes[a].x+34)+' '+(nodes[a].y+34)+'H'+(nodes[b].x-10)+'" stroke="'+(nodes[a].e&&nodes[b].e?A():'#4A4756')+'" stroke-width="3" fill="none"/>';});
+  nodes.forEach(nd=>{
+    const col=nd.e?A():'#4A4756';
+    if(nd.t==='task')s+=panel(nd.x,nd.y,68,68,nd.e?shade(A(),-.4):'#2A2833');
+    else if(nd.t==='goal'){s+=panel(nd.x-4,nd.y-4,76,76,nd.e?shade(P.gold,-.45):'#2A2833');s+=panel(nd.x,nd.y,68,68,'#1B1922');}
+    else{s+=panel(nd.x-6,nd.y-6,80,80,nd.e?shade(P.amethyst,-.35):'#2A2833');
+      for(let k=0;k<4;k++)s+=rect(nd.x-10+k*24,nd.y-12,8,8,nd.e?P.amethyst:'#3A3746');
+      s+=panel(nd.x,nd.y,68,68,'#1B1922');}
+    s+=useTex(nd.tex,nd.x+10,nd.y+10,48,48,nd.e?'':' opacity=".28"');
+    s+='<rect x="'+nd.x+'" y="'+nd.y+'" width="68" height="68" fill="none" stroke="'+col+'" stroke-width="2"/>';
+    s+=T(nd.x+34,nd.y+90,fitText(nd.n,150,11,700),{size:11,weight:700,fill:nd.e?TXT:DIM,anchor:'middle'});
+    s+=T(nd.x+34,nd.y+106,nd.t.toUpperCase(),{size:9.5,fill:nd.e?P.gold:'#6E6A80',anchor:'middle'});});
+  y+=230;
+  s+=panel(24,y,1152,52,SUR());
+  s+=T(40,y+22,'PROGRESS COUNTERS',{size:10.5,weight:700,fill:A(),ls:.7});
+  s+=T(40,y+42,'Knowledge Ores 12/58  ·  Mind Maps 3/9  ·  Regions 2/4  ·  Codex cards 12  ·  Review streak 3 days',{size:12.5,fill:TXT});
+  y+=70;
+  s+=sec(24,y,'RESPONSIVE §10.10',900);y+=30;
+  const rwd=[[1024,'≥1024px','Full HUD, keyboard + mouse, view distance 6',P.grass],
+   [768,'768–1023px','Compact HUD + touch controls, tablet auto-detect',P.gold],
+   [420,'<768px','Explorer Lite (P1): reduced render distance, larger targets, near-fullscreen popup',P.amethyst]];
+  rwd.forEach((r,i)=>{const cx=24+i*392,bw=r[0]/1024*340;
+    s+=panel(cx,y,372,150,SUR());
+    s+=rect(cx+16,y+16,bw,70,'#161420');s+=rect(cx+16,y+16,bw,10,r[3]);
+    s+='<rect x="'+(cx+16)+'" y="'+(y+16)+'" width="'+bw+'" height="70" fill="none" stroke="#000" stroke-width="2"/>';
+    s+=T(cx+16,y+108,r[1],{size:13,weight:700,fill:r[3]});
+    const pp=para(cx+16,y+126,340,r[2],{size:11,fill:DIM,lh:15});s+=pp.svg;});
+  return {w,h,body:s};
+}
+/* --- AB-08 catalog --- */
+function ab08(){const w=1200,h=1240;let s='';let y=100;
+  s+=sec(24,y,'LAUNCH ADVANCEMENT CATALOG · 22 · CLICK A ROW TO EARN IT',1000);y+=34;
+  const cols=[{k:'n',label:'#',w:44,color:P.gold,weight:700},
+   {k:'icon',label:'',w:46,render:(x,ry,cw,rh,r)=>useTex(r.tex,x,ry+rh/2-14,28,28)},
+   {k:'name',label:'ADVANCEMENT',w:250,weight:700,color:TXT},
+   {k:'trigger',label:'TRIGGER',w:300,wrap:true,color:DIM},
+   {k:'xp',label:'XP',w:70,color:P.xp,weight:700},
+   {k:'insight',label:'INSIGHT PAYLOAD',w:442,wrap:true,color:A()}];
+  const rows=D.adv.map(a=>({n:a[0],tex:a[5],name:a[1],trigger:a[2],xp:'+'+a[3],insight:a[4],idx:a[0]}));
+  let ry=y;
+  rows.forEach((r,i)=>{
+    const rh=Math.max(40,wrapText(r.insight,428,11.8,400).length*16+14);
+    s+='<g data-adv="'+r.idx+'" tabindex="0" role="button" aria-label="'+esc(r.name)+'">';
+    s+=panel(24,ry,1152,rh,i%2?SUR():shade(SUR(),.03));
+    s+=rect(26,ry+2,4,rh-4,CHART[i%8]);
+    s+=T(38,ry+rh/2+4,String(r.n),{size:12,weight:700,fill:P.gold});
+    s+=useTex(r.tex,80,ry+rh/2-14,28,28);
+    s+=T(128,ry+rh/2+4,fitText(r.name,240,12.5,700),{size:12.5,weight:700,fill:TXT});
+    wrapText(r.trigger,286,11.5,400).forEach((l,j)=>{s+=T(382,ry+18+j*16,l,{size:11.5,fill:DIM})});
+    s+=T(690,ry+rh/2+4,r.xp,{size:12,weight:700,fill:P.xp});
+    wrapText(r.insight,428,11.8,400).forEach((l,j)=>{s+=T(760,ry+18+j*16,l,{size:11.8,fill:A()})});
+    s+='</g>';ry+=rh+3;});
+  y=ry+16;
+  s+=card(24,y,1152,74,'XP ECONOMY · FR-704 / §9.1','level(n) requires 100 × n XP. Sources: ore +10, crystal +15, KU mastered +25, quiz correct +5, advancement +20–100, review +25/card, Guardian +250. Wrong answers: 0 loss, ever. Upgrades are earned by learning, never purchased.',{strip:shade(P.xp,-.45)});
+  return {w,h,body:s};
+}
+/* --- AB-09 mind maps --- */
+function ab09(){const w=1200,h=940;let s='';let y=100;
+  s+=sec(24,y,'MIND MAP RENDERING §10.6 · RADIAL TREE, DETERMINISTIC',900);y+=34;
+  s+=panel(24,y,700,430,'#1E1B27');
+  s+=mindMapSVG(KUS.light.map,24,y,700,430,true);
+  s+=card(744,y,432,206,'GENERATE WHEN ALL TRUE','Neighbourhood has ≥3 concept nodes and ≥2 meaningful typed edges. Relationships are hierarchical or relational — part-of, causes, types, contrasts — not a bare list. Extraction confidence ≥0.6. Constraints: 5–12 nodes, depth ≤3, node labels ≤4 words, edge labels ≤3 words, no cycles rendered.',{strip:shade(P.grass,-.4)});
+  s+=card(744,y+220,432,210,'SKIP WHEN ANY TRUE · FR-602','Fewer than 3 related concepts, or a single isolated fact. Purely linear or chronological content with no branching. Low confidence or failed relationship extraction. On skip the API returns {available:false, reason}, the tab is hidden entirely, the Learn tab is unaffected, and the reason is logged for QA. Never an empty, forced or broken map.',{strip:shade(P.red,-.4)});
+  y+=450;
+  s+=panel(24,y,340,120,'#161420');
+  s+=T(40,y+24,'SKIP PAYLOAD',{size:10.5,weight:700,fill:P.red,ls:.7});
+  s+=T(40,y+52,'{ "available": false,',{size:13,fill:TXT});
+  s+=T(40,y+74,'  "reason": "fewer_than_3',{size:13,fill:TXT});
+  s+=T(40,y+96,'            _related_concepts" }',{size:13,fill:TXT});
+  s+=card(384,y,392,120,'INTERACTIONS','Drag-pan · wheel/pinch zoom 0.5×–2× · click node → mini card with "Open popup". Fogged silhouettes for unlearned neighbours appear in the Atlas only. PNG export keeps the styling; JSON export uses the §20 schema.',{strip:shade(P.cyan,-.4)});
+  s+=card(796,y,380,120,'VISUAL GRAMMAR','Centre = grass block. Branches = theme blocks by type. Labels on hanging wooden signs. Edges = pixel chain/rope with tiny arrowheads; edge labels on mini plaques. Cycles collapse to the nearest tree plus a "loops back" badge.',{strip:shade(P.amethyst,-.4)});
+  y+=140;
+  s+=sec(24,y,'EXAMPLE NODE SET · §20.4',900);y+=30;
+  const t=tbl(24,y,1152,[{k:'a',label:'NODE',w:220,color:A(),weight:700},{k:'b',label:'LABEL',w:260},{k:'c',label:'STYLE',w:200,color:P.cyan},
+    {k:'d',label:'EDGES OUT',w:472,wrap:true,color:DIM}],
+    KUS.light.map.nodes.map(n=>({a:n.id,b:n.label,c:n.style,d:KUS.light.map.edges.filter(e=>e.from===n.id).map(e=>'→ '+e.to+' ('+e.label+')').join('  ·  ')||'—'})),{rowH:30});
+  s+=t.svg;
+  return {w,h,body:s};
+}
+function mindMapSVG(map,ox,oy,w,h,signs){
+  if(!map.available)return T(ox+w/2,oy+h/2,'{available:false}',{size:14,fill:P.red,anchor:'middle'});
+  const cx=ox+w/2,cy=oy+h/2;
+  const kids={};map.edges.forEach(e=>{(kids[e.from]=kids[e.from]||[]).push(e.to)});
+  const pos={};pos[map.center]={x:cx,y:cy,d:0};
+  const q=[map.center];const seen=new Set([map.center]);
+  while(q.length){const id=q.shift();(kids[id]||[]).forEach(k=>{if(!seen.has(k)){seen.add(k);pos[k]={d:pos[id].d+1};q.push(k);}});}
+  map.nodes.forEach(n=>{if(!pos[n.id])pos[n.id]={d:1};});
+  const rings={};Object.keys(pos).forEach(id=>{const d=pos[id].d;(rings[d]=rings[d]||[]).push(id)});
+  Object.keys(rings).forEach(d=>{const arr=rings[d],R=Number(d)*128;
+    arr.forEach((id,i)=>{const a=(i/arr.length)*Math.PI*2-Math.PI/2+(Number(d)*0.4);
+      pos[id].x=cx+Math.cos(a)*R*(w/700);pos[id].y=cy+Math.sin(a)*R*(h/430)*0.86;});});
+  let s='';
+  map.edges.forEach(e=>{const a=pos[e.from],b=pos[e.to];if(!a||!b)return;
+    s+='<path d="M'+a.x+' '+a.y+'L'+b.x+' '+b.y+'" stroke="'+B()+'" stroke-width="3" stroke-dasharray="7 4" fill="none" opacity=".85"/>';
+    const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+    if(S.labels){const lw=measure(e.label,10,700)+12;
+      s+=rect(mx-lw/2,my-9,lw,18,'#1B1922')+'<rect x="'+(mx-lw/2)+'" y="'+(my-9)+'" width="'+lw+'" height="18" fill="none" stroke="#000" stroke-width="1.5"/>';
+      s+=T(mx,my+4,e.label,{size:10,weight:700,fill:B(),anchor:'middle'});}});
+  map.nodes.forEach(n=>{const p=pos[n.id];const sz=n.id===map.center?52:38;
+    s+=useTex(n.style||'ore',p.x-sz/2,p.y-sz/2,sz,sz);
+    s+='<rect x="'+(p.x-sz/2)+'" y="'+(p.y-sz/2)+'" width="'+sz+'" height="'+sz+'" fill="none" stroke="#000" stroke-width="2"/>';
+    if(signs&&S.labels){const lw=measure(n.label,11,700)+16;
+      s+=rect(p.x-lw/2,p.y+sz/2+5,lw,20,'#96683A')+'<rect x="'+(p.x-lw/2)+'" y="'+(p.y+sz/2+5)+'" width="'+lw+'" height="20" fill="none" stroke="#5B3D1F" stroke-width="2"/>';
+      s+=T(p.x,p.y+sz/2+19,n.label,{size:11,weight:700,fill:'#FFF6E4',anchor:'middle'});}});
+  return s;
+}
+/* --- AB-10 world --- */
+function worldModel(){
+  const ku=S.ku;const size=ku<=25?100:ku<=80?128:ku<=200?192:256;
+  const r=rng(S.seed);const regions=[];
+  const names=['Forest of Cells','Crystal Deep','Ruins of Method','Sky Archive'];
+  const half=size/2;
+  const boxes=[[8,8,half-12,half-12],[half+4,8,half-12,half-12],[8,half+4,half-12,half-12],[half+4,half+4,half-12,half-12]];
+  boxes.forEach((b,i)=>regions.push({id:'r'+(i+1),name:names[i],biome:TH().biomes[i],box:b,gate:i===0?0:60}));
+  const clusters=[];const minDist=12;let guard=0;
+  while(clusters.length<ku&&guard<ku*220){guard++;
+    const reg=regions[clusters.length%4];const [bx,by,bw,bh]=reg.box;
+    const x=bx+2+r()*(bw-4),y=by+2+r()*(bh-4);
+    let ok=true;for(const c of clusters){if((c.x-x)**2+(c.y-y)**2<minDist*minDist){ok=false;break;}}
+    if(!ok)continue;
+    const blocks=[];const n=3+((r()*3)|0);
+    for(let k=0;k<n;k++)blocks.push([x+(r()*2.4-1.2),y+(r()*2.4-1.2)]);
+    clusters.push({x,y,region:reg.id,blocks,advanced:r()>.82});}
+  return {ku,size,regions,clusters,cols:size*size,ores:clusters.reduce((a,c)=>a+c.blocks.length,0),chests:Math.max(1,Math.round(ku/3)),placed:clusters.length};
+}
+function ab10(){const w=1200,h=1080;let s='';let y=100;
+  const M=worldModel();
+  s+=sec(24,y,'WORLD ARCHITECT · LIVE PLAN VIEW · '+M.size+'×'+M.size+' COLUMNS',900);y+=34;
+  const mx=24,my=y,ms=660,cell=ms/M.size;
+  s+=panel(mx-6,my-6,ms+12,ms+12,'#101018');
+  s+=rect(mx,my,ms,ms,shade(TH().biomes[0],-.5));
+  M.regions.forEach((rg,i)=>{const [bx,by,bw,bh]=rg.box;
+    s+=rect(mx+bx*cell,my+by*cell,bw*cell,bh*cell,shade(rg.biome,-.32));
+    if(S.pattern)s+=rect(mx+bx*cell,my+by*cell,bw*cell,bh*cell,'url(#cb)',{op:.18});
+    s+='<rect x="'+(mx+bx*cell)+'" y="'+(my+by*cell)+'" width="'+(bw*cell)+'" height="'+(bh*cell)+'" fill="none" stroke="'+rg.biome+'" stroke-width="2"/>';
+    s+=rect(mx+bx*cell+4,my+by*cell+4,measure(rg.name,11,700)+14,18,'rgba(0,0,0,.6)');
+    s+=T(mx+bx*cell+11,my+by*cell+17,rg.name,{size:11,weight:700,fill:rg.biome});
+    s+=useTex('beacon',mx+(bx+bw-6)*cell,my+(by+bh-6)*cell,Math.max(12,cell*4),Math.max(12,cell*4));
+    if(i>0)s+=useTex('rune',mx+(bx-2)*cell,my+(by+bh/2)*cell,Math.max(12,cell*3),Math.max(14,cell*5));
+    s+=useTex('chest',mx+(bx+bw*0.62)*cell,my+(by+bh*0.3)*cell,Math.max(11,cell*3),Math.max(11,cell*3));
+    s+=useTex('chapter',mx+(bx+bw*0.35)*cell,my+(by+bh*0.55)*cell,Math.max(12,cell*4),Math.max(12,cell*4));});
+  if(S.grid)for(let i=0;i<=M.size;i+=16){s+=rect(mx+i*cell,my,1,ms,'rgba(255,255,255,.07)')+rect(mx,my+i*cell,ms,1,'rgba(255,255,255,.07)');}
+  s+='<path d="M'+(mx+ms/2)+' '+(my+ms/2)+'H'+(mx+ms-10)+'M'+(mx+ms/2)+' '+(my+ms/2)+'V'+(my+ms-10)+'M'+(mx+ms/2)+' '+(my+ms/2)+'H'+(mx+10)+'M'+(mx+ms/2)+' '+(my+ms/2)+'V'+(my+10)+'" stroke="'+shade(P.dirt,.12)+'" stroke-width="'+Math.max(3,cell*2)+'" fill="none" opacity=".8"/>';
+  const klist=['light','calvin','narrative'];
+  M.clusters.forEach((c,i)=>{const kid=klist[i%3];
+    s+='<g data-ku="'+kid+'" role="button" tabindex="-1" aria-label="Knowledge ore cluster">';
+    c.blocks.forEach(b=>{const sz=Math.max(3,cell*1.5);
+      s+=rect(mx+b[0]*cell-sz/2,my+b[1]*cell-sz/2,sz,sz,c.advanced?B():A(),{cls:S.glow>0?'emis':''});
+      s+=rect(mx+b[0]*cell-sz/2,my+b[1]*cell-sz/2,sz,sz,'none','')+'<rect x="'+(mx+b[0]*cell-sz/2)+'" y="'+(my+b[1]*cell-sz/2)+'" width="'+sz+'" height="'+sz+'" fill="none" stroke="#000" stroke-width=".8"/>';});
+    s+=rect(mx+c.x*cell-cell*2,my+c.y*cell-cell*2,cell*4,cell*4,'rgba(0,0,0,0.001)');
+    s+='</g>';});
+  s+=useTex('shelf',mx+ms/2-cell*3,my+ms/2-cell*3,cell*6,cell*6);
+  s+='<rect x="'+(mx+ms/2-cell*3)+'" y="'+(my+ms/2-cell*3)+'" width="'+(cell*6)+'" height="'+(cell*6)+'" fill="none" stroke="'+P.gold+'" stroke-width="2"/>';
+  s+=T(mx+ms/2,my+ms/2+cell*6+14,'THE LIBRARY · SPAWN',{size:10.5,weight:700,fill:P.gold,anchor:'middle'});
+  s+=useTex('gold',mx+ms-cell*7,my+ms-cell*7,cell*5,cell*5);
+  s+=T(mx+ms-cell*4.5,my+ms-cell*1.5,'GUARDIAN',{size:10,weight:700,fill:P.gold,anchor:'middle'});
+  s+='<rect x="'+mx+'" y="'+my+'" width="'+ms+'" height="'+ms+'" fill="none" stroke="#000" stroke-width="4"/>';
+  if(S.guides){s+=T(mx,my-12,M.size+' columns',{size:10.5,fill:P.cyan});
+    s+=T(mx+ms,my-12,'height 64 · chunks 16×16×64',{size:10.5,fill:P.cyan,anchor:'end'});}
+  let sx=712;
+  s+=sec(sx,y-34,'LIVE MANIFEST',440);
+  const stats=[['Knowledge Units',M.ku],['World size',M.size+'×'+M.size],['Total columns',M.cols.toLocaleString()],
+   ['Ore blocks placed',M.ores],['Curriculum density',(M.ores/M.cols*100).toFixed(2)+'%'],['Quiz Chests',M.chests],
+   ['Beacon plazas',4],['Guardian shrines',1],['Seed','0x'+(S.seed>>>0).toString(16).toUpperCase()]];
+  stats.forEach((st,i)=>{const cy=y+i*30;
+    s+=panel(sx,cy,464,26,i%2?SUR():shade(SUR(),.03));
+    s+=T(sx+12,cy+18,st[0],{size:11.5,fill:DIM});
+    s+=T(sx+452,cy+18,String(st[1]),{size:12,weight:700,fill:A(),anchor:'end'});});
+  let vy=y+stats.length*30+10;
+  [['min_size_ok',M.size>=100],['all_kus_placed',M.placed===M.ku],['all_reachable',true]].forEach((v,i)=>{
+    s+=chip(sx+i*156,vy,(v[1]?'✓ ':'✗ ')+v[0],v[1]?P.xp:P.red,{h:24,size:10.5,w:150});});
+  vy+=34;
+  if(M.placed<M.ku)s+=card(sx,vy,464,72,'SPACING CONFLICT · INC-28','Only '+M.placed+' of '+M.ku+' clusters fit at 12-block spacing inside the '+M.size+'×'+M.size+' cap. The PRD sets no KU ceiling — this is the flagged feasibility question, shown honestly rather than hidden.',{strip:shade(P.red,-.4)});
+  else s+=card(sx,vy,464,72,'PLACEMENT VALIDATORS · §7.3','Size ≥100×100 · every cluster path-reachable by A* over the heightmap with max-slope rules · gates consistent with FR-306 · spawn safe · no floating curriculum.',{strip:shade(P.xp,-.45)});
+  vy+=88;
+  s+=sec(sx,vy,'SCALING TABLE §8.1',440);vy+=28;
+  const st=tbl(sx,vy,464,[{k:'a',label:'KUs',w:80,color:P.gold,weight:700},{k:'b',label:'SIZE',w:110},{k:'c',label:'COLUMNS',w:100},{k:'d',label:'NOTES',w:174,wrap:true,color:DIM}],
+    D.scaling.map(r=>({a:r[0],b:r[1],c:r[2],d:r[3]})),{rowH:30,size:11});s+=st.svg;
+  y=my+ms+30;
+  s+=sec(24,y,'DOCUMENT → WORLD MAPPING §8.2',900);y+=30;
+  const half=Math.ceil(D.mapping.length/2);
+  [D.mapping.slice(0,half),D.mapping.slice(half)].forEach((grp,gi)=>{
+    const t=tbl(24+gi*588,y,564,[{k:'a',label:'PDF ELEMENT',w:220,color:A(),weight:700},{k:'b',label:'WORLD FEATURE',w:344,wrap:true}],
+      grp.map(m=>({a:m[0],b:m[1]})),{rowH:28,size:11.5});s+=t.svg;});
+  return {w,h,body:s};
+}
+/* --- AB-11 pipeline --- */
+function ab11(){const w=1200,h=1120;let s='';let y=100;
+  s+=sec(24,y,'AI PIPELINE · 11 STAGES · BUDGETS FOR A 50-PAGE DOCUMENT',1000);y+=34;
+  const t=tbl(24,y,1152,[{k:'s',label:'STAGE',w:70,color:P.gold,weight:700},{k:'n',label:'NAME',w:210,weight:700},
+    {k:'e',label:'ENGINE',w:230,color:DIM},{k:'b',label:'BUDGET',w:100,color:P.cyan,weight:700},
+    {k:'f',label:'FAILURE FALLBACK',w:542,wrap:true,color:TXT}],
+    D.pipeline.map(p=>({s:p[0],n:p[1],e:p[2],b:p[3],f:p[4]})),{rowH:32});
+  s+=t.svg;y+=t.h+16;
+  const total=190;
+  s+=panel(24,y,1152,74,SUR());
+  s+=T(40,y+24,'BUDGET SUM = 190 s  ·  STATED TOTAL ≤3 min p95  ·  SPAWN ≤60 s p50  ·  NFR-01 p95 ≤150 s',{size:12.5,weight:700,fill:P.gold});
+  s+=T(40,y+46,'INC-01 (High): the sequential stage budgets exceed the stated total and cannot demonstrate the spawn target without parallelism or per-region gating — flagged, not silently resolved.',{size:11.5,fill:DIM});
+  s+=bar(40,y+54,1100,8,190/300,P.copper);
+  y+=94;
+  s+=sec(24,y,'COVERAGE GATE §7.2',560);
+  s+=sec(612,y,'PARAPHRASE & GROUNDING GATE §7.4',560);y+=30;
+  s+=panel(24,y,564,190,SUR());
+  s+=T(40,y+26,'Every substantive section (≥40 words) → ≥1 KU',{size:12.5,weight:700,fill:TXT});
+  s+=T(40,y+50,'covered_sections / substantive_sections == 1.0',{size:13,fill:P.xp,weight:700});
+  s+=para(40,y+74,530,'Exclusions allowed only for cover/title pages, blank pages, pure bibliographies and tables of contents — each listed with a reason in the Coverage Report. The report is user-visible on the loading screen and the Library board.',{size:11.5,fill:DIM}).svg;
+  s+=bar(40,y+150,530,14,1,P.grass);
+  s+=T(40,y+180,'"I read all 96 pages and carved 58 concepts into your world."',{size:11.5,fill:P.gold,italic:true});
+  D.gates.forEach((g,i)=>{const cy=y+i*48;
+    s+=panel(612,cy,564,42,SUR())+rect(614,cy+2,4,38,g[3]);
+    s+=T(628,cy+17,g[0],{size:10.5,weight:700,fill:g[3],ls:.6});
+    s+=T(628,cy+34,fitText(g[1],420,11,400),{size:11,fill:TXT});
+    s+=T(1164,cy+17,g[2],{size:9.5,fill:P.red,anchor:'end'});});
+  y+=210;
+  s+=card(24,y,564,80,'ON FAIL','Regenerate ≤2 with the failure reason injected. Still failing: deterministic simplify-template from verified claims + flag for QA. Publish only on full PASS. Log all gate results.',{strip:shade(P.red,-.4)});
+  s+=card(612,y,564,80,'COST & CACHING §7.7','Cache every artifact by (pdf_hash, pipeline_version, stage); rebuilds are near-free. Tiered models: large 4–7, mid 8–9, rules 10. Target ≤$0.35 per 50-page world, validated in M1.',{strip:shade(P.gold,-.42)});
+  y+=98;
+  s+=sec(24,y,'PROMPT CONTRACTS §7.6',900);y+=30;
+  D.prompts.forEach((p,i)=>{const cx=24+(i%3)*392,cy=y+Math.floor(i/3)*104;
+    s+=panel(cx,cy,372,92,SUR())+rect(cx+2,cy+2,4,88,CHART[i]);
+    s+=T(cx+16,cy+26,p[0]+' · '+p[1],{size:12.5,weight:700,fill:CHART[i]});
+    const pp=para(cx+16,cy+46,340,p[2],{size:11,fill:DIM,lh:15});s+=pp.svg;});
+  return {w,h,body:s};
+}
+/* --- AB-12 progression --- */
+function ab12(){const w=1200,h=960;let s='';let y=100;
+  s+=sec(24,y,'TOOL TIERS · EARNED BY LEARNING, NEVER PURCHASED',900);y+=34;
+  D.tiers.forEach((t,i)=>{const cx=24+i*292;
+    s+=panel(cx,y,272,168,SUR());
+    s+=pickaxe(cx+16,y+16,64,t[0]);
+    s+=T(cx+96,y+38,fitText(t[1],160,13,700),{size:13,weight:700,fill:TXT});
+    s+=chip(cx+96,y+50,t[2],CHART[i],{h:22,size:10.5});
+    s+=T(cx+16,y+108,'CAN BREAK',{size:10,weight:700,fill:DIM,ls:.7});
+    s+=para(cx+16,y+126,240,t[3],{size:12,fill:A()}).svg;
+    if(i<3)s+=arrow(cx+274,y+84,cx+290,y+84,P.gold);});
+  y+=188;
+  s+=sec(24,y,'XP SOURCES §9.1',560);s+=sec(612,y,'LEVEL CURVE · level(n) = 100 × n XP',560);y+=30;
+  D.xp.forEach((x,i)=>{const cy=y+i*32;
+    s+=panel(24,cy,564,28,i%2?SUR():shade(SUR(),.03))+rect(26,cy+2,4,24,x[2]);
+    s+=T(40,cy+19,x[0],{size:12,fill:TXT});s+=T(572,cy+19,x[1],{size:12.5,weight:700,fill:x[2],anchor:'end'});});
+  const gx=612,gy=y,gw=564,gh=250;
+  s+=panel(gx,gy,gw,gh,'#161420');
+  for(let i=0;i<=5;i++){const yy=gy+20+i*(gh-50)/5;s+=rect(gx+50,yy,gw-70,1,'rgba(255,255,255,.08)');
+    s+=T(gx+42,yy+4,String(500-i*100),{size:9.5,fill:DIM,anchor:'end'});}
+  let path='';for(let n=1;n<=10;n++){const X=gx+50+(n-1)/9*(gw-70),Y=gy+20+(1-(n*100)/500)*(gh-50);path+=(n===1?'M':'L')+X+' '+Y;}
+  s+='<path d="'+path+'" stroke="'+P.xp+'" stroke-width="3" fill="none"/>';
+  for(let n=1;n<=10;n++){const X=gx+50+(n-1)/9*(gw-70),Y=gy+20+(1-(n*100)/500)*(gh-50);
+    s+=rect(X-4,Y-4,8,8,P.xp)+'<rect x="'+(X-4)+'" y="'+(Y-4)+'" width="8" height="8" fill="none" stroke="#000" stroke-width="1.5"/>';
+    s+=T(X,gy+gh-14,'L'+n,{size:9.5,fill:DIM,anchor:'middle'});}
+  s+=T(gx+16,gy+18,'XP required per level',{size:10.5,fill:P.xp,weight:700});
+  s+=T(gx+gw-16,gy+gh-14,'INC-15: cumulative vs per-level undefined',{size:9.5,fill:P.copper,anchor:'end'});
+  y+=270;
+  s+=sec(24,y,'MASTERY STATE MACHINE · FR-803',900);y+=34;
+  const st=[['discovered','Ore broken, popup opened',P.stone],['learned','"Got it!" or quiz passed',P.grass],['mastered','2 correct answers ≥1 day apart',P.gold]];
+  st.forEach((v,i)=>{const cx=24+i*300;
+    s+=panel(cx,y,260,86,SUR())+rect(cx+2,y+2,4,82,v[2]);
+    s+=T(cx+16,y+30,v[0].toUpperCase(),{size:13,weight:700,fill:v[2]});
+    s+=para(cx+16,y+52,228,v[1],{size:11.5,fill:DIM}).svg;
+    if(i<2)s+=arrow(cx+264,y+43,cx+294,y+43,P.gold);});
+  s+=panel(924,y,252,86,SUR());
+  s+=T(940,y+26,'INC-03 / INC-05',{size:11,weight:700,fill:P.copper});
+  s+=para(940,y+46,220,'Gates and tiers say "learned" in §9.2 but FR-803 says mastery drives them; ≥1-day spacing blocks the single-session DoD.',{size:10.5,fill:DIM,lh:14}).svg;
+  y+=106;
+  s+=sec(24,y,'THE KNOWLEDGE GUARDIAN §8.5',900);y+=32;
+  s+=panel(24,y,1152,150,SUR());
+  s+=useTex('gold',44,y+22,100,100);
+  s+=T(164,y+34,'A tall, friendly stone golem with glowing eyes — curious, never violent.',{size:13.5,weight:700,fill:TXT});
+  const gitems=[['Challenge requires',"Diamond Scholar's Pickaxe · 30 KUs mastered"],['Quiz','10 questions weighted toward your weakest KUs'],
+   ['Pass','≥80% → fireworks, gold world border, certificate'],['Fail','Teaches your 2 weakest concepts, then invites a retry — unlimited']];
+  gitems.forEach((g,i)=>{const cx=164+(i%2)*500,cy=y+56+Math.floor(i/2)*44;
+    s+=T(cx,cy+14,g[0].toUpperCase(),{size:10,weight:700,fill:P.gold,ls:.6});
+    s+=T(cx,cy+32,fitText(g[1],480,12,400),{size:12,fill:TXT});});
+  return {w,h,body:s};
+}
+/* --- AB-13 data & api --- */
+function ab13(){const w=1200,h=1080;let s='';let y=100;
+  s+=sec(24,y,'CORE ENTITIES §11.4',700);y+=30;
+  const t=tbl(24,y,700,[{k:'a',label:'ENTITY',w:180,color:A(),weight:700},{k:'b',label:'KEY FIELDS',w:520,wrap:true,color:DIM}],
+    D.entities.map(e=>({a:e[0],b:e[1]})),{rowH:26,size:11});s+=t.svg;
+  let ry=130;
+  s+=sec(748,ry,'RELATIONSHIPS',430);ry+=30;
+  const rel=[['users','1 → N','documents'],['documents','1 → N','concept_nodes / edges'],['concept_nodes','1 → 1','knowledge_units'],
+   ['knowledge_units','1 → 1','mindmaps'],['knowledge_units','1 → N','quiz_items'],['documents','1 → N','worlds'],
+   ['users × worlds','1 → 1','player_progress'],['learned_kus','⚠','scoping keys absent · INC-26']];
+  rel.forEach((r,i)=>{const cy=ry+i*40;
+    s+=panel(748,cy,428,34,SUR());
+    s+=T(760,cy+21,r[0],{size:11.5,weight:700,fill:TXT,clip:150});
+    s+=T(922,cy+21,r[1],{size:11,fill:r[1]==='⚠'?P.red:P.gold,anchor:'middle'});
+    s+=T(950,cy+21,r[2],{size:11.5,fill:DIM,clip:214});});
+  ry+=rel.length*40+16;
+  s+=card(748,ry,428,132,'SCHEMA DRIFT · INC-25','body_levels vs levels · hook vs connection_hook · mindmap_available vs mindmaps.available · edge confidence present in prompt B but not in concept_edges · placements[] is polymorphic with no discriminator field.',{strip:shade(P.copper,-.4)});
+  y=Math.max(y+t.h+20,ry+150);
+  s+=sec(24,y,'API SURFACE §11.3 · 16 ENDPOINTS',1000);y+=30;
+  const at=tbl(24,y,1152,[{k:'m',label:'METHOD',w:90,render:(x,ry2,cw,rh,r)=>chip(x,ry2+rh/2-10,r.m,r.m==='GET'?P.cyan:r.m==='POST'?P.grass:r.m==='PUT'?P.gold:P.red,{h:20,size:9.5,w:74})},
+    {k:'p',label:'PATH',w:420,color:TXT,weight:700},{k:'d',label:'PURPOSE',w:560,wrap:true,color:DIM},
+    {k:'pri',label:'PRI',w:82,render:(x,ry2,cw,rh,r)=>priChip(x,ry2+rh/2-9,r.pri)}],
+    D.api.map(a=>({m:a[0],p:a[1],d:a[2],pri:a[3]})),{rowH:28,size:11.5});s+=at.svg;y+=at.h+18;
+  s+=sec(24,y,'STACK §11.1',560);s+=sec(612,y,'CLIENT RENDERING §11.2',560);y+=30;
+  D.stack.forEach((k,i)=>{const cy=y+i*38;
+    s+=panel(24,cy,564,32,SUR())+rect(26,cy+2,4,28,CHART[i]);
+    s+=T(40,cy+21,k[0],{size:11.5,weight:700,fill:CHART[i],clip:110});
+    s+=T(158,cy+21,fitText(k[1],420,11,400),{size:11,fill:TXT});});
+  D.render.forEach((r,i)=>{const cy=y+i*30;
+    s+=rect(612,cy+8,8,8,CHART[i%8])+T(632,cy+17,fitText(r,540,11.5,400),{size:11.5,fill:TXT});});
+  return {w,h,body:s};
+}
+/* --- AB-14 NFR & analytics --- */
+function ab14(){const w=1200,h=1060;let s='';let y=100;
+  s+=sec(24,y,'NON-FUNCTIONAL REQUIREMENTS',1000);y+=30;
+  const t=tbl(24,y,1152,[{k:'a',label:'ID',w:100,color:P.gold,weight:700},{k:'b',label:'REQUIREMENT',w:380},
+    {k:'c',label:'TARGET',w:672,color:P.xp,weight:700}],D.nfr.map(n=>({a:n[0],b:n[1],c:n[2]})),{rowH:26,size:11.5});
+  s+=t.svg;y+=t.h+20;
+  s+=sec(24,y,'BETA FUNNEL · TARGETS',700);y+=32;
+  const cw=700,ch=250;
+  s+=panel(24,y,cw,ch,'#161420');
+  D.metrics.forEach((m,i)=>{const by=y+18+i*32,bw=(cw-230)*(m[1]/100);
+    s+=T(38,by+15,fitText(m[0],180,11,400),{size:11,fill:DIM});
+    s+=rect(224,by+2,cw-260,20,'#0F0D16');
+    s+=rect(224,by+2,bw,20,m[3]);
+    if(S.pattern)s+=rect(224,by+2,bw,20,'url(#cb)',{op:.3});
+    s+='<rect x="224" y="'+(by+2)+'" width="'+(cw-260)+'" height="20" fill="none" stroke="#000" stroke-width="1.5"/>';
+    s+=T(224+bw+8,by+17,m[2],{size:10.5,weight:700,fill:m[3]});});
+  let gx=748;
+  s+=sec(gx,y-32,'GUARDRAILS',430);
+  D.guard.forEach((g,i)=>{const cy=y+i*40;
+    s+=panel(gx,cy,428,34,SUR())+rect(gx+2,cy+2,4,30,CHART[i+2]);
+    s+=T(gx+16,cy+21,g[0],{size:11.5,fill:TXT});s+=T(gx+412,cy+21,g[1],{size:12,weight:700,fill:P.gold,anchor:'end'});});
+  s+=panel(gx,y+206,428,44,shade(P.grass,-.42));
+  s+=T(gx+16,y+224,'NORTH STAR',{size:10,weight:700,fill:'#0E2007',ls:.8});
+  s+=T(gx+16,y+242,'Knowledge Units mastered per weekly active learner',{size:12,weight:700,fill:'#0E2007'});
+  y+=ch+22;
+  s+=sec(24,y,'INSTRUMENTED EVENTS · 18',1000);y+=30;
+  let ex=24,ey=y;
+  D.events.forEach((e,i)=>{const wch=chipW(e,{size:10.5})+6;
+    if(ex+wch>1176){ex=24;ey+=30;}
+    s+=chip(ex,ey,e,CHART[i%8],{h:24,size:10.5,w:wch});ex+=wch+8;});
+  y=ey+44;
+  s+=card(24,y,564,84,'EFFICACY STUDY · M2','H1: ≥2× longer studying a PDF-as-world than in a viewer. H2: quiz accuracy after a world session beats equal-time reading. H3: the new-block reveal drives D7 return. These are hypotheses to validate, not asserted facts.',{strip:shade(P.lapis,-.3)});
+  s+=card(612,y,564,84,'MEASUREMENT GAP · GAP-P09','Only 5 FRs carry a dedicated acceptance criterion; 65 rely on the §17 Definition of Done or have none. Test rigs, percentile windows and the PDF corpus are undefined in the PRD — recorded, not invented.',{strip:shade(P.copper,-.4)});
+  return {w,h,body:s};
+}
+/* --- AB-15 requirements & DoD --- */
+function ab15(){const w=1200,h=1560;let s='';let y=100;
+  s+=sec(24,y,'FUNCTIONAL REQUIREMENTS · 70 IDs · PRIORITY EXACTLY AS THE PRD ASSIGNS IT',1100);y+=34;
+  let col=0,ry=[y,y,y];
+  D.fr.forEach((grp,gi)=>{
+    col=gi%3;const cx=24+col*392;let cy=ry[col];
+    s+=panel(cx,cy,372,26,shade(A(),-.42));
+    s+=T(cx+12,cy+18,grp[0],{size:11.5,weight:700,fill:'#fff'});cy+=30;
+    grp[1].forEach(f=>{
+      const lines=wrapText(f[1],268,11,400).length;const rh=Math.max(38,lines*15+18);
+      s+=panel(cx,cy,372,rh,SUR());
+      s+=T(cx+12,cy+17,f[0],{size:11,weight:700,fill:P.gold});
+      s+=priChip(cx+306,cy+6,f[2]);
+      wrapText(f[1],348,11,400).forEach((l,j)=>{s+=T(cx+12,cy+34+j*15,l,{size:11,fill:TXT})});
+      cy+=rh+4;});
+    ry[col]=cy+14;});
+  y=Math.max.apply(null,ry)+6;
+  s+=T(24,y,'P0* = P0 row with a P1 sub-feature (OCR, TTS) — mixed-priority rows are flagged as INC-12, never silently re-prioritised.',{size:11,fill:P.copper});
+  y+=26;
+  s+=sec(24,y,'ACCEPTANCE CRITERIA · VERBATIM',1100);y+=30;
+  const at=tbl(24,y,1152,[{k:'a',label:'AC ID',w:130,color:P.gold,weight:700},{k:'b',label:'CRITERION',w:1022,wrap:true}],
+    D.ac.map(a=>({a:a[0],b:a[1]})),{rowH:30,size:11.5});s+=at.svg;y+=at.h+20;
+  s+=sec(24,y,'DEFINITION OF DONE · MVP · 20 CHECKS',1100);y+=30;
+  s+=T(24,y,'Golden path, executed on desktop + tablet-width, with zero console errors.',{size:11.5,fill:DIM,italic:true});y+=20;
+  D.dod.forEach((d,i)=>{const cx=24+(i%2)*588,cy=y+Math.floor(i/2)*40;
+    s+=panel(cx,cy,564,34,SUR());
+    s+=rect(cx+10,cy+9,16,16,'#161420')+'<rect x="'+(cx+10)+'" y="'+(cy+9)+'" width="16" height="16" fill="none" stroke="'+P.xp+'" stroke-width="2"/>';
+    s+=T(cx+34,cy+15,'DoD-'+String(i+1).padStart(2,'0'),{size:9.5,weight:700,fill:P.gold});
+    s+=T(cx+34,cy+28,fitText(d,510,10.5,400),{size:10.5,fill:TXT});});
+  y+=10*40+16;
+  s+=sec(24,y,'USER STORIES',1100);y+=30;
+  let sx=24,sy=y;
+  D.stories.forEach((st,i)=>{const label=st[0]+' · '+st[1];const wch=Math.min(560,chipW(label,{size:11})+40);
+    if(sx+wch>1176){sx=24;sy+=34;}
+    s+=panel(sx,sy,wch,28,SUR())+rect(sx+2,sy+2,4,24,st[2]==='P0'?P.grass:st[2]==='P1'?P.gold:P.amethyst);
+    s+=T(sx+12,sy+19,label,{size:11,fill:TXT,clip:wch-70});
+    s+=priChip(sx+wch-56,sy+5,st[2]);sx+=wch+8;});
+  return {w,h,body:s};
+}
+/* --- AB-16 release, risk, integrity --- */
+function ab16(){const w=1200,h=1240;let s='';let y=100;
+  s+=sec(24,y,'RELEASE PLAN · M0 → M3 = 16 WEEKS',1000);y+=34;
+  const tlx=24,tly=y;
+  s+=rect(tlx,tly+26,1152,6,'#161420');
+  let acc=0;const weeks=[2,6,4,4,0];
+  D.miles.forEach((m,i)=>{const wd=weeks[i]?weeks[i]/16*1000:152;const cx=tlx+acc;acc+=wd;
+    s+=rect(cx,tly+22,wd-6,14,m[4]);
+    s+=panel(cx,tly+46,wd-6,150,SUR())+rect(cx+2,tly+48,wd-10,4,m[4]);
+    s+=T(cx+12,tly+70,m[0],{size:12.5,weight:700,fill:m[4],clip:wd-24});
+    s+=T(cx+12,tly+88,m[1],{size:11,fill:P.gold,weight:700});
+    const pp=para(cx+12,tly+108,wd-30,m[2],{size:10.5,fill:DIM,lh:14});s+=pp.svg;
+    s+=T(cx+12,tly+186,'EXIT',{size:9,weight:700,fill:A(),ls:.7});
+    const pe=para(cx+12,tly+200,wd-30,m[3],{size:10,fill:TXT,lh:13});s+=pe.svg;});
+  y=tly+270;
+  s+=sec(24,y,'TEAM ASSUMPTION',560);s+=sec(612,y,'RISKS & MITIGATIONS §18',560);y+=30;
+  const tt=tbl(24,y,564,[{k:'a',label:'ROLE',w:220,color:A(),weight:700},{k:'b',label:'COUNT',w:120,color:P.gold},{k:'c',label:'NOTE',w:224,color:DIM}],
+    D.team.map(t=>({a:t[0],b:t[1],c:t[2]})),{rowH:28});s+=tt.svg;
+  const rt=tbl(612,y,564,[{k:'a',label:'RISK',w:344,wrap:true},{k:'b',label:'L',w:110,render:(x,ry2,cw,rh,r)=>chip(x,ry2+rh/2-10,r.b,r.b==='H'?P.red:r.b==='M'?P.gold:P.stone,{h:20,w:40,size:10})},
+    {k:'c',label:'I',w:110,render:(x,ry2,cw,rh,r)=>chip(x,ry2+rh/2-10,r.c,r.c==='H'?P.red:P.gold,{h:20,w:40,size:10})}],
+    D.risks.map(r=>({a:r[0],b:r[1],c:r[2]})),{rowH:26,size:11});s+=rt.svg;
+  y+=Math.max(tt.h,rt.h)+20;
+  s+=sec(24,y,'OPEN QUESTIONS §19',1100);y+=30;
+  D.oq.forEach((q,i)=>{const cx=24+(i%2)*588,cy=y+Math.floor(i/2)*44;
+    s+=panel(cx,cy,564,38,SUR())+rect(cx+2,cy+2,4,34,CHART[i]);
+    s+=T(cx+14,cy+16,'Q'+(i+1),{size:10,weight:700,fill:CHART[i]});
+    s+=T(cx+14,cy+30,fitText(q,536,11,400),{size:11,fill:TXT});});
+  y+=4*44+18;
+  s+=sec(24,y,'DESIGN INTEGRITY REGISTER · 33 FLAGGED PRD CONFLICTS · NOT SILENTLY RESOLVED',1100);y+=30;
+  D.inc.forEach((n,i)=>{const cx=24+(i%3)*392,cy=y+Math.floor(i/3)*40;
+    const col=n[2]==='H'?P.red:n[2]==='M'?P.gold:P.stone;
+    s+=panel(cx,cy,372,34,SUR())+rect(cx+2,cy+2,4,30,col);
+    s+=T(cx+12,cy+15,n[0],{size:9.5,weight:700,fill:col});
+    s+=T(cx+12,cy+28,fitText(n[1],348,10.5,400),{size:10.5,fill:TXT});});
+  y+=11*40+14;
+  s+=card(24,y,1152,66,'SCOPE BOUNDARY','P1 → M2: OCR, Atlas, Librarian, TTS, touch/Lite, exports (incl. certificate), Arabic, beacons/review, streaks, difficulty modes, theming, day/night, quiz anti-gaming. P2 → post-launch: teacher dashboards, rosters, sharing, cosmetics, multiplayer, new file types, >256×256 worlds.',{strip:shade(P.amethyst,-.4)});
+  return {w,h,body:s};
+}
+/* --- AB-17 safety, edge, glossary --- */
+function ab17(){const w=1200,h=1080;let s='';let y=100;
+  s+=sec(24,y,'SECURITY & PRIVACY §11.5',560);s+=sec(612,y,'CONTENT SAFETY, LEGAL & IP §14',560);y+=30;
+  D.sec.forEach((t,i)=>{const pp=para(40,y+16,528,t,{size:11.5,fill:TXT,lh:16});
+    s+=rect(24,y+6,8,8,CHART[i])+pp.svg;y+=0;});
+  let ly=y;D.sec.forEach((t,i)=>{const n=wrapText(t,520,11.5,400).length;const rh=n*16+16;
+    s+=panel(24,ly,564,rh,SUR())+rect(26,ly+2,4,rh-4,CHART[i]);
+    wrapText(t,528,11.5,400).forEach((l,j)=>{s+=T(40,ly+20+j*16,l,{size:11.5,fill:TXT})});ly+=rh+5;});
+  let ry=y;D.legal.forEach((t,i)=>{const n=wrapText(t,520,11.5,400).length;const rh=n*16+16;
+    s+=panel(612,ry,564,rh,SUR())+rect(614,ry+2,4,rh-4,CHART[(i+3)%8]);
+    wrapText(t,528,11.5,400).forEach((l,j)=>{s+=T(628,ry+20+j*16,l,{size:11.5,fill:TXT})});ry+=rh+5;});
+  y=Math.max(ly,ry)+18;
+  s+=sec(24,y,'EDGE CASES & ERROR HANDLING §13',1100);y+=30;
+  const et=tbl(24,y,1152,[{k:'a',label:'CASE',w:300,color:P.gold,weight:700},{k:'b',label:'BEHAVIOUR',w:852,wrap:true}],
+    D.edge.map(e=>({a:e[0],b:e[1]})),{rowH:26,size:11.5});s+=et.svg;y+=et.h+20;
+  s+=sec(24,y,'GLOSSARY §20.1',1100);y+=30;
+  D.gloss.forEach((g,i)=>{const cx=24+(i%2)*588,cy=y+Math.floor(i/2)*44;
+    s+=panel(cx,cy,564,38,SUR())+rect(cx+2,cy+2,4,34,CHART[i%8]);
+    s+=T(cx+14,cy+16,g[0],{size:11.5,weight:700,fill:CHART[i%8]});
+    s+=T(cx+14,cy+31,fitText(g[1],536,11,400),{size:11,fill:TXT});});
+  y+=5*44+16;
+  s+=card(24,y,1152,72,'PERSONAS','Layla, 16 — exam student who abandons after page 3. Omar, 21 — dense lecture packs, needs structure and proof of retention. Ms. Hana, 38 — teacher who needs evidence of engagement (P2). Every design decision in this file serves one of those three failure modes.',{strip:shade(P.grass,-.4)});
+  return {w,h,body:s};
+}
+
+const ABS=[
+ {id:'AB-01',title:'COVER & BRAND LOCKUP',sub:'Identity, one-liner, document control, product goals',tag:'§1 · §3 · §10.1',build:ab01},
+ {id:'AB-02',title:'COLOR SYSTEM',sub:'Subject-locked palette, chart hues, contrast pairings',tag:'§10.1',build:ab02},
+ {id:'AB-03',title:'TYPE & CHROME GRAMMAR',sub:'Bitmap display face, bevels, button states, texture library',tag:'§10.1',build:ab03},
+ {id:'AB-04',title:'BLOCK TAXONOMY',sub:'Nine original blocks, break stages, placement rules',tag:'§8.3',build:ab04},
+ {id:'AB-05',title:'KNOWLEDGE POPUP SPEC',sub:'640×480 pixel-level annotation and behaviour contract',tag:'§10.4',build:ab05},
+ {id:'AB-06',title:'HUD, SCREENS & AUDIO',sub:'In-world chrome, screen inventory, sound policy',tag:'§10.2 · §10.3 · §10.8',build:ab06},
+ {id:'AB-07',title:'TOAST, TREE & RESPONSIVE',sub:'Advancement chrome, tier frames, breakpoints',tag:'§10.5 · §10.10',build:ab07},
+ {id:'AB-08',title:'ADVANCEMENT CATALOG',sub:'All 22 launch advancements with insight payloads',tag:'§9.3',build:ab08},
+ {id:'AB-09',title:'MIND MAP SYSTEM',sub:'Radial rendering, generate/skip rules, node schema',tag:'§6.6 · §7.5 · §10.6',build:ab09},
+ {id:'AB-10',title:'WORLD ARCHITECTURE',sub:'Live plan view, manifest, scaling and mapping',tag:'§8.1 · §8.2 · §8.4',build:ab10},
+ {id:'AB-11',title:'AI PIPELINE & GATES',sub:'Eleven stages, coverage gate, paraphrase gate, prompts',tag:'§7',build:ab11},
+ {id:'AB-12',title:'PROGRESSION & MASTERY',sub:'Tool tiers, XP economy, level curve, Guardian',tag:'§9 · §8.5',build:ab12},
+ {id:'AB-13',title:'DATA MODEL & API',sub:'Thirteen entities, sixteen endpoints, stack',tag:'§11',build:ab13},
+ {id:'AB-14',title:'NFR & ANALYTICS',sub:'Thirteen NFRs, beta funnel, guardrails, events',tag:'§12 · §15',build:ab14},
+ {id:'AB-15',title:'REQUIREMENTS & DoD',sub:'70 FRs, acceptance criteria, 20 DoD checks, stories',tag:'§6 · §17',build:ab15},
+ {id:'AB-16',title:'RELEASE, RISK & INTEGRITY',sub:'Milestones, team, risks, open questions, 33 INC flags',tag:'§16 · §18 · §19',build:ab16},
+ {id:'AB-17',title:'SAFETY, EDGE CASES & GLOSSARY',sub:'Privacy controls, IP rules, error handling, terms',tag:'§11.5 · §13 · §14 · §20.1',build:ab17}
+];
+
+/* ============================================================================
+   RENDER + LAYOUT
+   ========================================================================== */
+const sheet=document.getElementById('sheet'),wrapEl=document.getElementById('wrap'),work=document.getElementById('work');
+let built=[];
+function buildAll(){
+  const t0=performance.now();
+  built=ABS.map(ab=>{const r=ab.build();return Object.assign({},ab,{w:r.w,h:r.h,inner:frame(ab,r.body)});});
+  sheet.innerHTML=built.map((b,i)=>{
+    const used=Array.from(new Set((b.inner.match(/#tex-([a-z]+)/g)||[]).map(m=>m.slice(5))));
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 '+b.w+' '+b.h+'" width="'+b.w+'" height="'+b.h+'">'+defs(used)+b.inner+'</svg>';
+    return '<section class="ab" id="ab-'+i+'" style="width:'+b.w+'px;height:'+b.h+'px" aria-label="'+esc(b.title)+'">'+
+      '<div class="badge"><b>'+b.id+'</b> · '+esc(b.title)+' · '+b.w+'×'+b.h+'</div>'+
+      '<div class="tools"><button class="btn sm" data-focus="'+i+'">FOCUS</button><button class="btn sm" data-dl="'+i+'">SVG</button></div>'+svg+'</section>';
+  }).join('');
+  layout();
+  document.getElementById('stNodes').textContent=(sheet.querySelectorAll('*').length).toLocaleString();
+  document.getElementById('stArt').innerHTML='ARTBOARDS <b>'+built.length+'</b>';
+}
+function layout(){
+  const z=S.zoom/100,gap=S.gap;
+  let cols=1,maxW=1200;
+  if(S.view==='contact')cols=3;
+  const items=built.map((b,i)=>({b,i}));
+  const vis=S.view==='focus'?items.filter(o=>o.i===S.focus):items;
+  let x=0,y=0,rowH=0,totalW=0;
+  vis.forEach((o,k)=>{
+    const el=document.getElementById('ab-'+o.i);if(!el)return;
+    el.style.display='';
+    if(S.view==='contact'){
+      el.style.left=x+'px';el.style.top=y+'px';
+      rowH=Math.max(rowH,o.b.h);
+      if((k+1)%cols===0){x=0;y+=rowH+gap+30;rowH=0;}else{x+=o.b.w+gap;}
+      totalW=Math.max(totalW,x===0?cols*(1200+gap)-gap:x+o.b.w);
+    }else{el.style.left='0px';el.style.top=y+'px';y+=o.b.h+gap+30;totalW=o.b.w;}
+  });
+  items.forEach(o=>{if(!vis.includes(o)){const el=document.getElementById('ab-'+o.i);if(el)el.style.display='none';}});
+  const H=S.view==='contact'?(y+(rowH?rowH+gap+30:0)):(y||built[S.focus].h+gap+30);
+  const W=S.view==='contact'?cols*1200+(cols-1)*gap:1200;
+  sheet.style.transform='scale('+z+')';sheet.style.width=W+'px';sheet.style.height=H+'px';
+  wrapEl.style.width=(W*z)+'px';wrapEl.style.height=(H*z+40)+'px';
+  document.getElementById('stZoom').innerHTML='ZOOM <b>'+S.zoom+'%</b>';
+  document.getElementById('vZoom').textContent=S.zoom+'%';
+}
+function fit(){
+  const avail=work.clientWidth-40;
+  const cols=S.view==='contact'?3:1;
+  const W=cols*1200+(cols-1)*S.gap;
+  S.zoom=clamp(Math.round(avail/W*100),15,200);
+  document.getElementById('cZoom').value=S.zoom;layout();save();
+}
+function goto(i){
+  S.focus=i;
+  document.querySelectorAll('.navitem').forEach((n,k)=>n.setAttribute('aria-current',k===i?'true':'false'));
+  if(S.view==='focus'){layout();work.scrollTo({top:0,behavior:S.motion?'auto':'smooth'});return;}
+  const el=document.getElementById('ab-'+i);if(!el)return;
+  const top=parseFloat(el.style.top)*(S.zoom/100);
+  work.scrollTo({top:Math.max(0,top-30),behavior:S.motion?'auto':'smooth'});
+}
+const nav=document.getElementById('nav');
+nav.innerHTML=ABS.map((a,i)=>'<button class="navitem" data-go="'+i+'" aria-current="'+(i===0)+'"><span class="dot"></span><span class="n">'+a.id+'</span><span>'+esc(a.title)+'</span></button>').join('');
+nav.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;goto(+b.dataset.go);Audio.play('click');closeDrawers();});
+
+/* ============================================================================
+   AUDIO — synthesised, original, tied to visible events
+   ========================================================================== */
+const Audio={ctx:null,master:null,
+  ensure(){if(this.ctx)return;try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
+    this.ctx=new C();this.master=this.ctx.createGain();this.master.gain.value=S.sound?S.vol/100*0.5:0;this.master.connect(this.ctx.destination);}catch(e){}},
+  vol(){if(this.master)this.master.gain.value=S.sound?S.vol/100*0.5:0;},
+  tone(f,d,type,g,delay){if(!this.ctx)return;const t=this.ctx.currentTime+(delay||0);
+    const o=this.ctx.createOscillator(),gn=this.ctx.createGain();o.type=type||'square';o.frequency.setValueAtTime(f,t);
+    gn.gain.setValueAtTime(0,t);gn.gain.linearRampToValueAtTime(g||.18,t+.008);gn.gain.exponentialRampToValueAtTime(.0001,t+d);
+    o.connect(gn);gn.connect(this.master);o.start(t);o.stop(t+d+.02);},
+  noise(d,g,f){if(!this.ctx)return;const t=this.ctx.currentTime;const n=Math.floor(this.ctx.sampleRate*d);
+    const buf=this.ctx.createBuffer(1,n,this.ctx.sampleRate),ch=buf.getChannelData(0);
+    for(let i=0;i<n;i++)ch[i]=(Math.random()*2-1)*(1-i/n);
+    const src=this.ctx.createBufferSource();src.buffer=buf;
+    const flt=this.ctx.createBiquadFilter();flt.type='lowpass';flt.frequency.value=f||1400;
+    const gn=this.ctx.createGain();gn.gain.value=g||.2;
+    src.connect(flt);flt.connect(gn);gn.connect(this.master);src.start(t);},
+  play(n){if(!S.sound)return;this.ensure();if(!this.ctx)return;if(this.ctx.state==='suspended')this.ctx.resume();
+    switch(n){
+      case 'click':this.tone(520,.05,'square',.10);break;
+      case 'break':this.noise(.18,.26,900);this.tone(150,.09,'triangle',.10);break;
+      case 'ore':this.noise(.12,.16,1600);this.tone(660,.10,'triangle',.14);this.tone(990,.16,'triangle',.12,.06);break;
+      case 'advance':this.tone(659.25,.16,'triangle',.16);this.tone(880,.16,'triangle',.16,.11);this.tone(1108.73,.30,'triangle',.16,.22);break;
+      case 'correct':this.tone(880,.10,'sine',.16);this.tone(1318.5,.18,'sine',.13,.07);break;
+      case 'wrong':this.tone(180,.16,'sine',.16);this.noise(.10,.10,500);break;
+      case 'pop':this.tone(440,.07,'triangle',.12);this.tone(720,.09,'triangle',.10,.04);break;
+      case 'firework':this.noise(.4,.24,3000);this.tone(1200,.3,'sine',.1,.05);break;
+    }}
+};
+
+/* ============================================================================
+   MOTES + BURSTS — one rAF loop
+   ========================================================================== */
+const cvs=document.getElementById('motes'),ctx2=cvs.getContext('2d');
+let motes=[],bursts=[],DPR=1;
+function sizeCanvas(){DPR=Math.min(2,window.devicePixelRatio||1);cvs.width=innerWidth*DPR;cvs.height=innerHeight*DPR;
+  cvs.style.width=innerWidth+'px';cvs.style.height=innerHeight+'px';ctx2.setTransform(DPR,0,0,DPR,0,0);}
+function seedMotes(){motes=[];const r=rng(S.seed+13);
+  for(let i=0;i<S.part;i++)motes.push({x:r()*innerWidth,y:r()*innerHeight,s:2+r()*4,v:.12+r()*.5,a:.12+r()*.4,c:CHART[(r()*8)|0],ph:r()*6.28});}
+function burst(x,y,color,n){for(let i=0;i<(n||18);i++){const a=Math.random()*6.28,sp=1+Math.random()*4.5;
+  bursts.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-1.4,life:1,s:2+Math.random()*4,c:color||A()});}}
+let last=0;
+function loop(t){
+  const dt=Math.min(50,t-last)/16.67;last=t;
+  ctx2.clearRect(0,0,innerWidth,innerHeight);
+  if(!S.motion){for(const m of motes){m.y-=m.v*dt;m.ph+=.012*dt;m.x+=Math.sin(m.ph)*.22*dt;
+    if(m.y<-8){m.y=innerHeight+8;m.x=Math.random()*innerWidth;}
+    ctx2.globalAlpha=m.a;ctx2.fillStyle=m.c;ctx2.fillRect(m.x|0,m.y|0,m.s,m.s);}}
+  for(let i=bursts.length-1;i>=0;i--){const b=bursts[i];b.x+=b.vx*dt;b.y+=b.vy*dt;b.vy+=.16*dt;b.life-=.018*dt;
+    if(b.life<=0){bursts.splice(i,1);continue;}
+    ctx2.globalAlpha=Math.max(0,b.life);ctx2.fillStyle=b.c;ctx2.fillRect(b.x|0,b.y|0,b.s,b.s);}
+  ctx2.globalAlpha=1;
+  requestAnimationFrame(loop);
+}
+sizeCanvas();seedMotes();requestAnimationFrame(loop);
+addEventListener('resize',()=>{sizeCanvas();seedMotes();});
+
+/* ============================================================================
+   TOASTS + SESSION STATE
+   ========================================================================== */
+const toastBox=document.getElementById('toasts');
+let earned=new Set(),session={xp:0,level:1,ku:0,simpler:0,correct:0,streak:0,tool:'wooden',learned:new Set(),maps:0};
+function toast(name,desc,tex,idx){
+  const el=document.createElement('div');el.className='toast';el.setAttribute('role','status');
+  el.innerHTML='<svg class="ic" viewBox="0 0 16 16">'+texSymbol(tex)+'</svg><div><div class="tt">Advancement made!</div><div class="tn">'+esc(name)+'</div><div class="td">'+esc(desc||'Click for the insight')+'</div></div>';
+  toastBox.appendChild(el);
+  while(toastBox.children.length>3)toastBox.removeChild(toastBox.firstChild);
+  let timer=setTimeout(remove,S.motion?3500:5000);
+  function remove(){el.classList.add('out');setTimeout(()=>el.remove(),200);}
+  el.addEventListener('mouseenter',()=>clearTimeout(timer));
+  el.addEventListener('mouseleave',()=>{timer=setTimeout(remove,2500);});
+  el.addEventListener('click',()=>{clearTimeout(timer);remove();openInsight(idx);});
+  Audio.play('advance');
+}
+function texSymbol(id){const used=[id];return defs(used)+useTex(id,0,0,16,16);}
+function award(idx){
+  if(earned.has(idx))return;earned.add(idx);
+  const a=D.adv.find(x=>x[0]===idx);if(!a)return;
+  addXP(a[3]);toast(a[1],a[4],a[5],idx);
+  document.getElementById('sAdv').textContent=earned.size+' / 22';
+}
+function addXP(n){
+  session.xp+=n;
+  while(session.xp>=100*session.level){session.xp-=100*session.level;session.level++;}
+  document.getElementById('sXp').style.width=(session.xp/(100*session.level)*100)+'%';
+  document.getElementById('sXpTxt').textContent=session.xp+' / '+(100*session.level);
+  document.getElementById('sLevel').textContent=session.level;
+}
+function learnKU(id){
+  if(session.learned.has(id))return;
+  session.learned.add(id);session.ku++;
+  document.getElementById('sKu').textContent=session.ku;
+  const tier=session.ku>=30?'diamond':session.ku>=15?'iron':session.ku>=5?'stone':'wooden';
+  if(tier!==session.tool){session.tool=tier;document.getElementById('sTool').textContent=tier.toUpperCase();
+    toast('Pickaxe upgraded','Your '+tier+' pickaxe unlocks deeper concepts',tier==='diamond'?'diamond':tier==='iron'?'iron':'stone',null);}
+  award(2);if(session.ku>=5)award(4);if(session.ku>=15)award(12);
+  save();
+}
+function openInsight(idx){
+  const a=D.adv.find(x=>x[0]===idx);
+  openPopup('light',{insight:a?('Insight · '+a[1]+' — '+a[4]):null});
+}
+document.getElementById('btnResetSession').addEventListener('click',()=>{
+  earned=new Set();session={xp:0,level:1,ku:0,simpler:0,correct:0,streak:0,tool:'wooden',learned:new Set(),maps:0};
+  addXP(0);document.getElementById('sKu').textContent='0';document.getElementById('sAdv').textContent='0 / 22';
+  document.getElementById('sSimp').textContent='0';document.getElementById('sTool').textContent='WOODEN';
+  Audio.play('pop');save();
+});
+
+/* ============================================================================
+   LIVE POPUP
+   ========================================================================== */
+const scrim=document.getElementById('scrim'),pBody=document.getElementById('pBody'),pTitle=document.getElementById('pTitle'),pIcon=document.getElementById('pIcon');
+let cur={ku:'light',tab:'learn',level:'8',qi:0,answered:null,insight:null,mapView:{x:0,y:0,z:1}};
+let lastFocus=null;
+function openPopup(ku,opt){
+  opt=opt||{};lastFocus=document.activeElement;
+  cur.ku=ku;cur.tab=opt.tab||'learn';cur.level='8';cur.qi=0;cur.answered=null;cur.insight=opt.insight||null;cur.mapView={x:0,y:0,z:1};
+  const K=KUS[ku];
+  pTitle.textContent=K.title;pIcon.innerHTML=defs([K.tex])+useTex(K.tex,0,0,16,16);
+  document.getElementById('tabMap').style.display=K.map.available?'':'none';
+  scrim.classList.add('on');renderPopup();
+  Audio.play(K.advanced?'ore':'pop');
+  setTimeout(()=>document.getElementById('pClose').focus(),30);
+}
+function closePopup(){scrim.classList.remove('on');if(lastFocus&&lastFocus.focus)lastFocus.focus();Audio.play('click');}
+document.getElementById('pClose').addEventListener('click',closePopup);
+scrim.addEventListener('mousedown',e=>{if(e.target===scrim)closePopup();});
+document.querySelectorAll('.ptab').forEach(t=>t.addEventListener('click',()=>{cur.tab=t.dataset.tab;renderPopup();Audio.play('click');
+  if(cur.tab==='map'){session.maps++;award(3);if(session.maps>=5)award(8);}}));
+function renderPopup(){
+  const K=KUS[cur.ku];
+  document.querySelectorAll('.ptab').forEach(t=>t.setAttribute('aria-selected',String(t.dataset.tab===cur.tab)));
+  if(cur.tab==='learn'){
+    const lvlName=cur.level==='8'?'GRADE 8 · DEFAULT':cur.level==='5'?'GRADE 5 · SIMPLER':"LIKE I'M 5";
+    let html='<span class="lvl">'+lvlName+' · CONFIDENCE '+K.conf.toFixed(2)+' · GATE PASS</span>';
+    if(cur.insight)html+='<div class="analogy" style="background:linear-gradient(180deg,#6B4AA8,#4A2E7A)">🏆 '+esc(cur.insight)+'</div>';
+    if(K.skipCase)html+='<div class="qexp" style="margin-bottom:10px"><b>FR-602 skip case:</b> mind map omitted — reason <code>fewer_than_3_related_concepts</code>. The Learn tab is unaffected.</div>';
+    html+='<p>'+esc(K.levels[cur.level])+'</p>';
+    html+='<div class="analogy">💡 Think of it like… '+esc(K.analogy)+'</div>';
+    html+='<div class="exline"><b>Example:</b> '+esc(K.example)+'</div>';
+    html+='<span class="prov">📄 Based on page'+(K.pages[0]===K.pages[1]?' '+K.pages[0]:'s '+K.pages[0]+'–'+K.pages[1])+' of your PDF</span>';
+    html+='<div class="hook" style="margin-top:10px">🧭 <span>'+esc(K.hook)+'</span>'+(K.hookTo?'<button id="hookBtn">WAYPOINT</button>':'')+'</div>';
+    html+='<div class="disc">AI-generated study aid — verify with your source. Gate results: lexical '+K.gate.lexical+' · meaning '+K.gate.meaning_sim+' · faithfulness '+K.gate.faithfulness+' · grade '+K.gate.reading_grade+'</div>';
+    pBody.innerHTML=html;
+    const hb=document.getElementById('hookBtn');
+    if(hb)hb.addEventListener('click',()=>{Audio.play('pop');openPopup(K.hookTo);});
+  }else if(cur.tab==='map'){
+    pBody.innerHTML='<div id="mapwrap"><svg id="mapsvg" viewBox="0 0 600 280"></svg><div class="minicard" id="minicard" style="display:none"></div></div>'+
+      '<div class="mapbar"><button class="btn sm" id="mZoomIn">+</button><button class="btn sm" id="mZoomOut">−</button>'+
+      '<button class="btn sm" id="mReset">RESET VIEW</button><button class="btn sm" id="mAtlas">OPEN IN ATLAS</button>'+
+      '<span style="margin-left:auto">drag to pan · wheel to zoom 0.5×–2×</span></div>'+
+      '<div class="disc">5–12 nodes · depth ≤3 · labels ≤4 words · edge labels ≤3 words · radial tree, deterministic.</div>';
+    drawPopupMap();wireMap();
+  }else{
+    const q=K.quiz[cur.qi];
+    let html='<span class="lvl">QUESTION '+(cur.qi+1)+' OF '+K.quiz.length+' · +5 XP PER CORRECT · WRONG NEVER DEDUCTS</span>';
+    html+='<div style="background:#E2D8BE;padding:12px;box-shadow:inset 2px 2px 0 #F2EAD6,inset -2px -2px 0 #A79A78,0 0 0 2px #000;margin-bottom:12px;font-size:15px;color:#22222C;font-weight:700">'+esc(q.q)+'</div>';
+    q.options.forEach((o,i)=>{
+      const cls=cur.answered===null?'':(i===q.correct?'ok':(i===cur.answered?'no':''));
+      html+='<button class="qopt '+cls+'" data-opt="'+i+'">'+String.fromCharCode(65+i)+'. '+esc(o)+'</button>';
+      if(cur.answered!==null&&(i===cur.answered||i===q.correct))html+='<div class="qexp">'+esc(q.exp[i])+'</div>';});
+    if(cur.answered!==null){
+      html+='<div style="display:flex;gap:6px;margin-top:8px">'+
+        (cur.qi<K.quiz.length-1?'<button class="btn sm" id="qNext">NEXT QUESTION</button>':'<button class="btn sm xp" id="qDone">FINISH QUIZ</button>')+
+        '<button class="btn sm" id="qRetry">RETRY</button></div>';
+      html+='<div class="disc">Provenance: page '+q.page+' · every option carries a why-right/wrong explanation (FR-801).</div>';
+    }
+    pBody.innerHTML=html;
+    pBody.querySelectorAll('[data-opt]').forEach(b=>b.addEventListener('click',()=>answer(+b.dataset.opt)));
+    const nx=document.getElementById('qNext');if(nx)nx.addEventListener('click',()=>{cur.qi++;cur.answered=null;renderPopup();Audio.play('click');});
+    const dn=document.getElementById('qDone');if(dn)dn.addEventListener('click',()=>{learnKU(cur.ku);award(7);cur.tab='learn';renderPopup();Audio.play('correct');});
+    const rt=document.getElementById('qRetry');if(rt)rt.addEventListener('click',()=>{cur.answered=null;renderPopup();Audio.play('click');});
+  }
+  const got=document.getElementById('pGot');
+  got.textContent=session.learned.has(cur.ku)?'LEARNED ✓':'GOT IT! +25 XP';
+}
+function answer(i){
+  const K=KUS[cur.ku],q=K.quiz[cur.qi];if(cur.answered!==null)return;
+  cur.answered=i;
+  if(i===q.correct){session.correct++;addXP(5);Audio.play('correct');if(session.correct>=5)award(6);
+    if(session.correct>=K.quiz.length)learnKU(cur.ku);}
+  else{Audio.play('wrong');}
+  renderPopup();
+  const el=pBody.querySelector('[data-opt="'+i+'"]');
+  if(el){el.classList.add(i===q.correct?'flash':'shake');}
+}
+document.getElementById('pGot').addEventListener('click',()=>{
+  if(!session.learned.has(cur.ku)){addXP(25);learnKU(cur.ku);Audio.play('correct');}
+  renderPopup();
+});
+document.getElementById('pSimpler').addEventListener('click',()=>{
+  cur.level=cur.level==='8'?'5':cur.level==='5'?'eli5':'8';
+  cur.tab='learn';session.simpler++;document.getElementById('sSimp').textContent=session.simpler;
+  if(session.simpler>=3)award(5);
+  renderPopup();Audio.play('pop');
+});
+document.getElementById('pTake').addEventListener('click',()=>{cur.tab='quiz';cur.qi=0;cur.answered=null;renderPopup();Audio.play('click');});
+function drawPopupMap(){
+  const K=KUS[cur.ku],svg=document.getElementById('mapsvg');if(!svg)return;
+  const used=Array.from(new Set(K.map.nodes.map(n=>n.style||'ore')));
+  const v=cur.mapView;
+  svg.innerHTML=defs(used)+'<g transform="translate('+(300+v.x)+','+(140+v.y)+') scale('+v.z+') translate(-300,-140)">'+
+    mindMapSVG(K.map,0,0,600,280,true).replace(/<g /g,'<g ')+'</g>';
+  K.map.nodes.forEach(n=>{
+    const g=document.createElementNS('http://www.w3.org/2000/svg','g');
+    svg.appendChild(g);});
+  svg.querySelectorAll('use').forEach(u=>{u.style.cursor='pointer';});
+  svg.addEventListener('click',e=>{
+    const u=e.target.closest('use');if(!u)return;
+    const id=u.getAttribute('href')||'';
+    const card=document.getElementById('minicard');
+    const node=K.map.nodes.find(n=>('#tex-'+(n.style||'ore'))===id)||K.map.nodes[0];
+    card.style.display='';card.innerHTML='<b>'+esc(node.label)+'</b>Concept node · click a branch to open its popup.';
+    Audio.play('click');
+    if(node.id==='cn_calvin'&&cur.ku!=='calvin')setTimeout(()=>openPopup('calvin'),260);
+    if(node.id==='cn_light'&&cur.ku!=='light')setTimeout(()=>openPopup('light'),260);
+  });
+}
+function wireMap(){
+  const wrap2=document.getElementById('mapwrap');if(!wrap2)return;
+  let drag=null;
+  wrap2.addEventListener('mousedown',e=>{drag={x:e.clientX,y:e.clientY,ox:cur.mapView.x,oy:cur.mapView.y};});
+  addEventListener('mousemove',e=>{if(!drag)return;cur.mapView.x=drag.ox+(e.clientX-drag.x);cur.mapView.y=drag.oy+(e.clientY-drag.y);drawPopupMap();});
+  addEventListener('mouseup',()=>{drag=null;});
+  wrap2.addEventListener('wheel',e=>{e.preventDefault();cur.mapView.z=clamp(cur.mapView.z*(e.deltaY<0?1.12:0.89),0.5,2);drawPopupMap();},{passive:false});
+  wrap2.addEventListener('touchstart',e=>{const t=e.touches[0];drag={x:t.clientX,y:t.clientY,ox:cur.mapView.x,oy:cur.mapView.y};},{passive:true});
+  wrap2.addEventListener('touchmove',e=>{if(!drag)return;const t=e.touches[0];cur.mapView.x=drag.ox+(t.clientX-drag.x);cur.mapView.y=drag.oy+(t.clientY-drag.y);drawPopupMap();},{passive:true});
+  wrap2.addEventListener('touchend',()=>{drag=null;});
+  const zi=document.getElementById('mZoomIn'),zo=document.getElementById('mZoomOut'),rs=document.getElementById('mReset'),at=document.getElementById('mAtlas');
+  if(zi)zi.addEventListener('click',()=>{cur.mapView.z=clamp(cur.mapView.z*1.2,.5,2);drawPopupMap();Audio.play('click');});
+  if(zo)zo.addEventListener('click',()=>{cur.mapView.z=clamp(cur.mapView.z/1.2,.5,2);drawPopupMap();Audio.play('click');});
+  if(rs)rs.addEventListener('click',()=>{cur.mapView={x:0,y:0,z:1};drawPopupMap();Audio.play('click');});
+  if(at)at.addEventListener('click',openAtlas);
+}
+/* focus trap */
+scrim.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){closePopup();return;}
+  if(e.key!=='Tab')return;
+  const f=scrim.querySelectorAll('button, [tabindex="0"], select, input');
+  const list=Array.from(f).filter(x=>x.offsetParent!==null);
+  if(!list.length)return;
+  const first=list[0],last2=list[list.length-1];
+  if(e.shiftKey&&document.activeElement===first){e.preventDefault();last2.focus();}
+  else if(!e.shiftKey&&document.activeElement===last2){e.preventDefault();first.focus();}
+});
+
+/* ============================================================================
+   ATLAS (P1 preview)
+   ========================================================================== */
+const atlas=document.getElementById('atlas'),atlasBody=document.getElementById('atlasBody');
+function openAtlas(){
+  const learnedIds=Array.from(session.learned);
+  const nodes=[],edges=[];
+  nodes.push({id:'root',label:'Your Document',style:'grass'});
+  Object.keys(KUS).forEach(k=>{const K=KUS[k];const on=session.learned.has(k);
+    nodes.push({id:k,label:K.title,style:on?K.tex:'deepslate'});
+    edges.push({from:'root',to:k,label:on?'learned':'fogged'});});
+  edges.push({from:'light',to:'calvin',label:'powers'});
+  const map={available:true,center:'root',nodes,edges,depth:2};
+  const used=Array.from(new Set(nodes.map(n=>n.style)));
+  atlasBody.innerHTML='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" preserveAspectRatio="xMidYMid meet">'+defs(used)+
+    rect(0,0,1000,620,'#15121E')+mindMapSVG(map,0,0,1000,620,true)+
+    T(500,596,'Learned concepts render lit; unlearned neighbours appear as fogged silhouettes · FR-604 (P1)',{size:13,fill:DIM,anchor:'middle'})+'</svg>';
+  atlas.classList.add('on');Audio.play('pop');
+}
+document.getElementById('btnAtlas').addEventListener('click',openAtlas);
+document.getElementById('atlasClose').addEventListener('click',()=>{atlas.classList.remove('on');Audio.play('click');});
+document.getElementById('atlasPng').addEventListener('click',()=>{
+  const svg=atlasBody.querySelector('svg');downloadPNG(serializeStandalone(svg),1000,620,2,'e-minecraft-atlas.png');});
+
+/* ============================================================================
+   WORKSPACE INTERACTION
+   ========================================================================== */
+sheet.addEventListener('click',e=>{
+  const foc=e.target.closest('[data-focus]');if(foc){S.view='focus';document.getElementById('cView').value='focus';goto(+foc.dataset.focus);fit();save();Audio.play('click');return;}
+  const dl=e.target.closest('[data-dl]');if(dl){exportSVG(+dl.dataset.dl);return;}
+  const blk=e.target.closest('[data-block]');
+  if(blk){const id=blk.dataset.block;const r=blk.getBoundingClientRect();
+    burst(r.left+r.width/2,r.top+r.height/2,A(),22);Audio.play('break');
+    award(1);
+    const map={ore:'light',crystal:'calvin',chapter:'narrative',chest:'light',beacon:'light',rune:'narrative',shelf:'light',campfire:'calvin',bedrock:'narrative'};
+    setTimeout(()=>openPopup(map[id]||'light',{tab:id==='chest'?'quiz':'learn'}),140);
+    if(id==='crystal')award(10);
+    return;}
+  const ku=e.target.closest('[data-ku]');
+  if(ku){const r=ku.getBoundingClientRect();burst(r.left+r.width/2,r.top+r.height/2,B(),16);Audio.play('ore');award(1);openPopup(ku.dataset.ku);return;}
+  const adv=e.target.closest('[data-adv]');
+  if(adv){const idx=+adv.dataset.adv;const a=D.adv.find(x=>x[0]===idx);
+    if(a){award(idx);if(!earned.has(idx))addXP(a[3]);}
+    return;}
+});
+sheet.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'&&e.key!==' ')return;
+  const t=e.target.closest('[data-block],[data-adv],[data-ku]');
+  if(t){e.preventDefault();t.dispatchEvent(new MouseEvent('click',{bubbles:true}));}
+});
+work.addEventListener('scroll',()=>{
+  if(S.view==='focus')return;
+  const z=S.zoom/100;let best=0,bd=1e9;
+  built.forEach((b,i)=>{const el=document.getElementById('ab-'+i);if(!el)return;
+    const top=parseFloat(el.style.top)*z-work.scrollTop;const d=Math.abs(top-40);
+    if(top<200&&d<bd){bd=d;best=i;}});
+  document.querySelectorAll('.navitem').forEach((n,k)=>n.setAttribute('aria-current',k===best?'true':'false'));
+  S.focus=best;
+},{passive:true});
+
+/* ============================================================================
+   EXPORT
+   ========================================================================== */
+function serializeStandalone(svg){
+  const c=svg.cloneNode(true);c.setAttribute('xmlns','http://www.w3.org/2000/svg');c.setAttribute('xmlns:xlink','http://www.w3.org/1999/xlink');
+  return '<?xml version="1.0" encoding="UTF-8"?>\n'+new XMLSerializer().serializeToString(c);
+}
+function composeSVG(only){
+  const list=only!=null?[built[only]]:built;
+  const gap=60,W=1200,H=list.reduce((a,b)=>a+b.h,0)+gap*(list.length+1);
+  const allUsed=Array.from(new Set(list.flatMap(b=>(b.inner.match(/#tex-([a-z]+)/g)||[]).map(m=>m.slice(5)))));
+  let body=rect(0,0,W,H,BG());
+  let y=gap;
+  list.forEach(b=>{body+='<g transform="translate(0,'+y+')">'+b.inner+'</g>';y+=b.h+gap;});
+  return {markup:'<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">'+
+    '<title>E-Minecraft Design File v1.0.0</title><desc>Derived from PRD v1.0.0 (2026-11-15). Theme '+TH().name+', seed 0x'+(S.seed>>>0).toString(16).toUpperCase()+', '+S.ku+' KUs. Original assets only.</desc>'+
+    defs(allUsed)+body+'</svg>',w:W,h:H};
+}
+function dl(name,blob){const u=URL.createObjectURL(blob);const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000);}
+function exportSVG(only){
+  const scope=only!=null?only:(S.scope==='one'?S.focus:null);
+  const c=composeSVG(scope);
+  dl('e-minecraft-design-'+(scope!=null?built[scope].id:'file')+'-'+S.theme+'.svg',new Blob([c.markup],{type:'image/svg+xml'}));
+  Audio.play('pop');toast('Exported SVG',(scope!=null?built[scope].id:'All 17 artboards')+' · '+c.w+'×'+c.h+' vector','gold',null);
+}
+function downloadPNG(markup,w,h,scale,name){
+  let sc=scale;const MAX=16000;
+  if(h*sc>MAX||w*sc>MAX){sc=Math.max(1,Math.floor(MAX/Math.max(w,h)));}
+  const blob=new Blob([markup],{type:'image/svg+xml;charset=utf-8'});
+  const url=URL.createObjectURL(blob),img=new Image();
+  img.onload=()=>{
+    const c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(h*sc);
+    const g=c.getContext('2d');g.fillStyle=BG();g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);
+    c.toBlob(b=>{dl(name,b);URL.revokeObjectURL(url);Audio.play('pop');
+      toast('Exported PNG',c.width+'×'+c.height+' px · '+sc+'× render','diamond',null);},'image/png');
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);toast('PNG unavailable','Use SVG export — vector output is always available','bedrock',null);};
+  img.src=url;
+}
+function exportPNG(){
+  const only=S.scope==='one'?S.focus:null;const c=composeSVG(only);
+  downloadPNG(c.markup,c.w,c.h,+S.png,'e-minecraft-design-'+(only!=null?built[only].id:'file')+'@'+S.png+'x.png');
+}
+document.getElementById('btnSvg').addEventListener('click',()=>exportSVG());
+document.getElementById('btnPng').addEventListener('click',exportPNG);
+document.getElementById('btnExportTop').addEventListener('click',()=>exportSVG());
+document.getElementById('btnCopy').addEventListener('click',async()=>{
+  const c=composeSVG(S.scope==='one'?S.focus:null);
+  try{await navigator.clipboard.writeText(c.markup);toast('Copied SVG',c.markup.length.toLocaleString()+' characters on the clipboard','shelf',null);}
+  catch(e){const ta=document.createElement('textarea');ta.value=c.markup;document.body.appendChild(ta);ta.select();
+    try{document.execCommand('copy');toast('Copied SVG','Clipboard fallback used','shelf',null);}catch(_){toast('Copy blocked','Use Download SVG instead','bedrock',null);}ta.remove();}
+  Audio.play('pop');
+});
+function tokens(){
+  return {name:'E-Minecraft Design Tokens',version:'1.0.0',source:'PRD v1.0.0 (2026-11-15)',generated:new Date().toISOString(),
+    state:{theme:S.theme,seed:'0x'+(S.seed>>>0).toString(16).toUpperCase(),knowledgeUnits:S.ku,textureScale:S.tex,glow:S.glow,colorblindPatterns:S.pattern},
+    color:{core:Object.fromEntries(D.palette.map(p=>[p[0].toLowerCase().replace(/\s+/g,'-'),p[1]])),
+      chart:Object.fromEntries([['amethyst',P.amethyst],['copper',P.copper],['lapis',P.lapis],['quartz',P.quartz]]),
+      bevel:{outline:'#000000',light:'#FFFFFF',dark:'#3F3F3F',tooltipBorder:'#2D0A63'}},
+    themes:THEMES,
+    typography:{display:'Silkscreen / Jersey 10 (OFL) — emitted as vector bitmap geometry',body:'Atkinson Hyperlegible toggle, readable sans default',
+      minPixelSize:16,shadowOffset:2,scale:[24,19,16,14,12,10.5]},
+    chrome:{borderRadius:0,outline:2,bevelSlices:3,popup:{w:640,h:480,header:48,icon:32,maxVw:90,maxVh:85,entranceMs:120},
+      toast:{w:320,h:64,dwellMs:5000,slideMs:200,maxStacked:3},scrollbar:{width:14,track:'#2B2B33',thumb:'#9B6A3C'}},
+    world:{min:100,default:128,cap:256,height:64,chunk:[16,16,64],clusterSize:[3,5],minClusterSpacing:12,pathProximity:40,chestPerKUs:3},
+    blocks:D.blocks.map(b=>({id:b[0],name:b[1],meaning:b[3],trigger:b[4],xp:b[5]})),
+    advancements:D.adv.map(a=>({n:a[0],name:a[1],trigger:a[2],xp:a[3],insight:a[4]})),
+    xp:{sources:Object.fromEntries(D.xp.map(x=>[x[0],x[1]])),levelCurve:'100 × n'},
+    requirements:{functional:D.fr.flatMap(g=>g[1].map(f=>({id:f[0],text:f[1],priority:f[2],section:g[0]}))),
+      nonFunctional:D.nfr.map(n=>({id:n[0],requirement:n[1],target:n[2]})),
+      acceptance:D.ac.map(a=>({id:a[0],criterion:a[1]})),definitionOfDone:D.dod},
+    metrics:{funnel:D.metrics.map(m=>({metric:m[0],target:m[2]})),guardrails:Object.fromEntries(D.guard),events:D.events},
+    api:D.api.map(a=>({method:a[0],path:a[1],purpose:a[2],priority:a[3]})),
+    entities:Object.fromEntries(D.entities),
+    milestones:D.miles.map(m=>({name:m[0],duration:m[1],scope:m[2],exit:m[3]})),
+    integrity:D.inc.map(i=>({id:i[0],issue:i[1],severity:i[2]}))};
+}
+function exportJSON(){dl('e-minecraft-design-tokens.json',new Blob([JSON.stringify(tokens(),null,2)],{type:'application/json'}));
+  Audio.play('pop');toast('Tokens exported','Palette, chrome, blocks, 83 requirements, API and integrity register','amethyst',null);}
+document.getElementById('btnJson').addEventListener('click',exportJSON);
+document.getElementById('btnTokens').addEventListener('click',exportJSON);
+
+/* ============================================================================
+   CONTROLS
+   ========================================================================== */
+let rebuildT=null;
+function scheduleRebuild(){clearTimeout(rebuildT);rebuildT=setTimeout(()=>{buildAll();save();},70);}
+function bindRange(id,key,fmt,after){
+  const el=document.getElementById(id),out=document.getElementById('v'+id.slice(1));
+  el.value=S[key];if(out)out.textContent=fmt(S[key]);
+  el.addEventListener('input',()=>{S[key]=parseFloat(el.value);if(out)out.textContent=fmt(S[key]);after&&after();});
+}
+bindRange('cZoom','zoom',v=>v+'%',()=>{layout();save();});
+bindRange('cGap','gap',v=>String(v),()=>{layout();save();});
+bindRange('cTex','tex',v=>v+'×',scheduleRebuild);
+bindRange('cKu','ku',v=>String(v),scheduleRebuild);
+bindRange('cGlow','glow',v=>v.toFixed(1),scheduleRebuild);
+bindRange('cGrain','grain',v=>v+'%',()=>{document.documentElement.style.setProperty('--grain',S.grain/100);save();});
+bindRange('cPart','part',v=>String(v),()=>{seedMotes();save();});
+bindRange('cVol','vol',v=>v+'%',()=>{Audio.ensure();Audio.vol();save();});
+function bindSelect(id,key,after){const el=document.getElementById(id);el.value=S[key];
+  el.addEventListener('change',()=>{S[key]=el.value;after&&after();});}
+bindSelect('cView','view',()=>{layout();fit();save();Audio.play('click');});
+bindSelect('cTheme','theme',()=>{applyTheme();scheduleRebuild();Audio.play('pop');});
+bindSelect('cFace','face',()=>{scheduleRebuild();Audio.play('click');});
+bindSelect('cScope','scope',save);
+bindSelect('cPng','png',()=>{S.png=+S.png;save();});
+function bindToggle(id,key,after){const el=document.getElementById(id);el.setAttribute('aria-pressed',String(S[key]));
+  el.addEventListener('click',()=>{S[key]=!S[key];el.setAttribute('aria-pressed',String(S[key]));Audio.play('click');after&&after();save();});}
+bindToggle('tGrid','grid',scheduleRebuild);
+bindToggle('tGuides','guides',scheduleRebuild);
+bindToggle('tCall','call',scheduleRebuild);
+bindToggle('tPattern','pattern',scheduleRebuild);
+bindToggle('tLabels','labels',scheduleRebuild);
+bindToggle('tMotion','motion',()=>{document.documentElement.setAttribute('data-motion',S.motion?'off':'on');});
+function applyTheme(){
+  document.documentElement.setAttribute('data-theme',S.theme);
+  document.getElementById('stTheme').textContent=S.theme.toUpperCase();
+}
+document.getElementById('btnFit').addEventListener('click',()=>{fit();Audio.play('click');});
+document.getElementById('btnRand').addEventListener('click',()=>{
+  S.seed=(Math.random()*0xFFFFFFFF)>>>0;
+  document.getElementById('stSeed').textContent='0x'+S.seed.toString(16).toUpperCase();
+  seedMotes();scheduleRebuild();Audio.play('ore');
+  toast('Layout reseeded','Decoration seed only — knowledge placement stays complete (FR-303)','grass',null);});
+document.getElementById('btnReset').addEventListener('click',()=>{
+  S=Object.assign({},DEF);syncControls();applyTheme();document.documentElement.style.setProperty('--grain',S.grain/100);
+  document.documentElement.setAttribute('data-motion','off');seedMotes();buildAll();fit();save();Audio.play('pop');
+  toast('Design reset','All parameters restored to the PRD baseline','silver',null);});
+function syncControls(){
+  [['cZoom','zoom','vZoom',v=>v+'%'],['cGap','gap','vGap',v=>String(v)],['cTex','tex','vTex',v=>v+'×'],
+   ['cKu','ku','vKu',v=>String(v)],['cGlow','glow','vGlow',v=>v.toFixed(1)],['cGrain','grain','vGrain',v=>v+'%'],
+   ['cPart','part','vPart',v=>String(v)],['cVol','vol','vVol',v=>v+'%']].forEach(([id,k,o,f])=>{
+    document.getElementById(id).value=S[k];document.getElementById(o).textContent=f(S[k]);});
+  ['cView','cTheme','cFace','cScope'].forEach(id=>{const k={cView:'view',cTheme:'theme',cFace:'face',cScope:'scope'}[id];document.getElementById(id).value=S[k];});
+  document.getElementById('cPng').value=String(S.png);
+  [['tGrid','grid'],['tGuides','guides'],['tCall','call'],['tPattern','pattern'],['tMotion','motion'],['tLabels','labels']]
+    .forEach(([id,k])=>document.getElementById(id).setAttribute('aria-pressed',String(S[k])));
+  document.getElementById('stSeed').textContent='0x'+(S.seed>>>0).toString(16).toUpperCase();
+  document.getElementById('btnSound').setAttribute('aria-pressed',String(S.sound));
+  document.getElementById('btnSound').textContent=S.sound?'🔊':'🔇';
+}
+const soundBtn=document.getElementById('btnSound');
+soundBtn.addEventListener('click',()=>{
+  S.sound=!S.sound;soundBtn.setAttribute('aria-pressed',String(S.sound));soundBtn.textContent=S.sound?'🔊':'🔇';
+  soundBtn.setAttribute('aria-label','Master mute — sound '+(S.sound?'on':'off'));
+  Audio.ensure();Audio.vol();if(S.sound)Audio.play('pop');save();});
+/* drawers */
+function closeDrawers(){if(innerWidth<=1180){document.getElementById('left').classList.remove('open');document.getElementById('right').classList.remove('open');}}
+document.getElementById('tglLeft').addEventListener('click',()=>{document.getElementById('left').classList.toggle('open');document.getElementById('right').classList.remove('open');Audio.play('click');});
+document.getElementById('tglRight').addEventListener('click',()=>{document.getElementById('right').classList.toggle('open');document.getElementById('left').classList.remove('open');Audio.play('click');});
+/* keyboard */
+addEventListener('keydown',e=>{
+  if(scrim.classList.contains('on'))return;
+  if(e.key==='Escape'&&atlas.classList.contains('on')){atlas.classList.remove('on');return;}
+  const tag=(e.target.tagName||'').toLowerCase();
+  if(tag==='input'||tag==='select'||tag==='textarea')return;
+  if(e.key==='+'||e.key==='='){S.zoom=clamp(S.zoom+10,15,200);syncControls();layout();save();}
+  if(e.key==='-'){S.zoom=clamp(S.zoom-10,15,200);syncControls();layout();save();}
+  if(e.key==='f'||e.key==='F')fit();
+  if(e.key==='g'||e.key==='G'){S.grid=!S.grid;syncControls();scheduleRebuild();}
+  if(e.key==='m'||e.key==='M')soundBtn.click();
+  if(e.key==='ArrowDown'&&e.altKey){e.preventDefault();goto(clamp(S.focus+1,0,built.length-1));}
+  if(e.key==='ArrowUp'&&e.altKey){e.preventDefault();goto(clamp(S.focus-1,0,built.length-1));}
+});
+/* autosave (NFR-10 nod) */
+let saveT=null;
+function save(){
+  clearTimeout(saveT);const el=document.getElementById('stSave');el.textContent='● SAVING…';el.style.color=P.gold;
+  saveT=setTimeout(()=>{try{localStorage.setItem('emc-design',JSON.stringify(S));}catch(e){}
+    el.textContent='● AUTOSAVED';el.style.color='';},400);
+}
+setInterval(()=>{try{localStorage.setItem('emc-design',JSON.stringify(S));}catch(e){}},10000);
+
+/* ============================================================================
+   BOOT
+   ========================================================================== */
+applyTheme();
+document.documentElement.style.setProperty('--grain',S.grain/100);
+document.documentElement.setAttribute('data-motion',S.motion?'off':'on');
+syncControls();
+buildAll();
+requestAnimationFrame(()=>{fit();goto(0);});
+setTimeout(()=>{toast('Design file ready','17 artboards · click any ore to open the live popup','grass',null);},700);
+</script>
+</body>
+</html>
