@@ -1,0 +1,24 @@
+[build]
+target = "index.html"
+dist = "dist"
+public_url = "/"
+
+[watch]
+watch = ["src", "assets", "index.html", "../client-engine/src", "../core/src"]
+
+[serve]
+addresses = ["127.0.0.1"]
+port = 3000
+open = false
+
+[[proxy]]
+backend = "http://127.0.0.1:8080/api/"
+rewrite = "/api/"
+
+[[proxy]]
+backend = "http://127.0.0.1:8080/healthz"
+rewrite = "/healthz"
+
+[[proxy]]
+backend = "http://127.0.0.1:8080/readyz"
+rewrite = "/readyz"

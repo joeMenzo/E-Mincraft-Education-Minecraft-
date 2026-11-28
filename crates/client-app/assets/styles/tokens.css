@@ -1,0 +1,273 @@
+/* ============================================================================
+   E-Minecraft Design Tokens (`docs/design-tokens.json` + PRD §10.1 + ERP.html)
+   Zero Mojang assets. Self-hosted SIL OFL 1.1 fonts only.
+   ============================================================================ */
+
+@font-face {
+  font-family: 'Silkscreen';
+  src: url('/fonts/Silkscreen-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Silkscreen';
+  src: url('/fonts/Silkscreen-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Jersey 10';
+  src: url('/fonts/Jersey10-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  src: url('/fonts/AtkinsonHyperlegible-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  src: url('/fonts/AtkinsonHyperlegible-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Atkinson Hyperlegible';
+  src: url('/fonts/AtkinsonHyperlegible-Italic.ttf') format('truetype');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+
+:root {
+  /* Core 10 Palette Roles (PRD §10.1) */
+  --grass-green: #6FCF4A;
+  --dirt-brown: #9B6A3C;
+  --stone-gray: #8A8A8A;
+  --ui-silver: #C6C6C6;
+  --xp-green: #7FEF3F;
+  --gold: #FCDC5F;
+  --diamond-cyan: #4AEDD9;
+  --redstone-red: #FF4B4B;
+  --deepslate: #2B2B33;
+  --obsidian-scrim: rgba(16, 12, 24, 0.72);
+
+  /* Extended Mineral Chart Hues (ERP.html) */
+  --amethyst: #9B6BFF;
+  --copper: #E07A3C;
+  --lapis: #3C6EE0;
+  --quartz: #E8E4D8;
+
+  /* Semantic Surface & Chrome Tokens */
+  --text-on-dark: #EDEAF4;
+  --text-muted-on-dark: #A9A4BC;
+  --text-on-silver: #20202A;
+  --text-secondary-on-silver: #33333F;
+  --text-on-wood-sign: #FFF6E4;
+
+  --btn-bg: #8A8A8A;
+  --btn-hover-bg: #6E86C8;
+  --btn-xp-bg: #4FA82E;
+  --btn-xp-hover-bg: #7FEF3F;
+  --btn-xp-hover-fg: #123000;
+  --btn-disabled-bg: #5E5E5E;
+  --btn-disabled-fg: #9E9E9E;
+
+  --quiz-parchment-bg: #E2D8BE;
+  --quiz-parchment-light: #F2EAD6;
+  --quiz-parchment-dark: #A79A78;
+  --quiz-option-correct-bg: #3E9E28;
+  --quiz-option-wrong-bg: #B03A3A;
+
+  --wood-sign-top: #B98A4E;
+  --wood-sign-bottom: #96683A;
+  --wood-sign-bevel-light: #D8AC71;
+  --wood-sign-bevel-dark: #5B3D1F;
+
+  --dirt-header-top: #A9773F;
+  --dirt-header-bottom: #9B6A3C;
+
+  --tab-inactive-bg: #9E9E9E;
+  --tab-inactive-light: #E4E4E4;
+  --tab-inactive-dark: #5E5E5E;
+
+  --toast-bg-top: #3A3444;
+  --toast-bg-bottom: #262231;
+
+  --hotbar-slot-bg: #8B8B8B;
+  --hotbar-slot-light: #E8E8E8;
+  --hotbar-slot-dark: #4A4A4A;
+
+  --bevel-outline: #000000;
+  --bevel-light: #FFFFFF;
+  --bevel-dark: #3F3F3F;
+  --bevel-silver-dark: #5A5A5A;
+
+  --tooltip-bg: #2D0A63;
+  --tooltip-border: #2D0A63;
+  --tooltip-inner-light: #6B3FBF;
+  --tooltip-inner-dark: #160538;
+
+  --focus-outline: #FCDC5F;
+
+  /* Default Theme: Classic Overworld (FR-307) */
+  --accent: #6FCF4A;
+  --accent2: #4AEDD9;
+  --bg: #14121A;
+  --bg2: #1B1922;
+  --surface: #23212C;
+  --overlay: #2E2B39;
+  --biome-0: #4E9A32;
+  --biome-1: #6FCF4A;
+  --biome-2: #8A8A8A;
+  --biome-3: #9B6A3C;
+
+  /* Typography & Accessibility Scaling (PRD §10.1, FR-1102) */
+  --font-px: 'Silkscreen', 'Jersey 10', 'Courier New', monospace;
+  --font-body: 'Atkinson Hyperlegible', ui-sans-serif, system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --ui-scale: 1;
+  --px-min-size: calc(16px * var(--ui-scale));
+  --body-size: calc(16px * var(--ui-scale));
+  --px-shadow: 2px 2px 0 rgba(0, 0, 0, 0.75);
+  --grain-opacity: 0.05;
+}
+
+/* FR-307 Theme 2: Crystal Caves / Labs */
+html[data-theme="crystal_caves_labs"] {
+  --accent: #4AEDD9;
+  --accent2: #9B6BFF;
+  --bg: #0F1620;
+  --bg2: #141E2A;
+  --surface: #1B2734;
+  --overlay: #22323F;
+  --biome-0: #2E7C86;
+  --biome-1: #4AEDD9;
+  --biome-2: #5A6E86;
+  --biome-3: #9B6BFF;
+}
+
+/* FR-307 Theme 3: Ruins & Desert Temples */
+html[data-theme="ruins_and_desert_temples"] {
+  --accent: #FCDC5F;
+  --accent2: #E07A3C;
+  --bg: #1A1410;
+  --bg2: #221A14;
+  --surface: #2C2119;
+  --overlay: #382A1F;
+  --biome-0: #B08A46;
+  --biome-1: #FCDC5F;
+  --biome-2: #9B6A3C;
+  --biome-3: #E07A3C;
+}
+
+/* FR-307 Theme 4: Enchanted Forest */
+html[data-theme="enchanted_forest"] {
+  --accent: #9B6BFF;
+  --accent2: #6FCF4A;
+  --bg: #120F1C;
+  --bg2: #191426;
+  --surface: #221B33;
+  --overlay: #2C2340;
+  --biome-0: #4A3A72;
+  --biome-1: #9B6BFF;
+  --biome-2: #3E7A2E;
+  --biome-3: #6FCF4A;
+}
+
+/* FR-307 Theme 5: Floating Islands */
+html[data-theme="floating_islands"] {
+  --accent: #3C6EE0;
+  --accent2: #4AEDD9;
+  --bg: #0D1220;
+  --bg2: #121A2C;
+  --surface: #182238;
+  --overlay: #1F2C46;
+  --biome-0: #2A4C9A;
+  --biome-1: #3C6EE0;
+  --biome-2: #4AEDD9;
+  --biome-3: #7FA8E0;
+}
+
+/* FR-1102 Readable Font Toggle: Pixel <-> Atkinson Hyperlegible */
+html[data-face="hyper"] {
+  --font-px: 'Atkinson Hyperlegible', ui-sans-serif, system-ui, sans-serif;
+}
+
+/* FR-1102 Reduced Motion Override */
+html[data-motion="off"] {
+  --grain-opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="force-on"]) {
+    --grain-opacity: 0;
+  }
+}
+
+/* Global Zero-Radius Chrome Grammar (PRD §10.1) */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  border-radius: 0 !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--bg);
+  color: var(--text-on-dark);
+  font-family: var(--font-body);
+  font-size: var(--body-size);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom Stone Track + Dirt Thumb Scrollbars (PRD §10.1) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--dirt-brown) var(--deepslate);
+}
+
+::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--deepslate);
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.6), inset -2px -2px 0 rgba(255, 255, 255, 0.07);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--dirt-brown);
+  box-shadow: inset 2px 2px 0 #C08A54, inset -2px -2px 0 #5E3F22, 0 0 0 2px #000000;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--deepslate);
+}
+
+/* WCAG 2.1 AA High-Contrast Focus Ring */
+:focus-visible {
+  outline: 3px solid var(--focus-outline);
+  outline-offset: 2px;
+}

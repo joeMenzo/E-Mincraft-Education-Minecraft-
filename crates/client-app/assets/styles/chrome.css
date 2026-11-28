@@ -1,0 +1,908 @@
+/* ============================================================================
+   E-Minecraft Chrome Grammar (PRD §10.1, §10.4, §10.5, ERP.html)
+   - Zero border-radius everywhere
+   - 2px solid #000 outer outlines
+   - 3-slice inset bevels (#FFFFFF top-left, #3F3F3F bottom-right)
+   - Pixel display font enforced >=16px effective with 2px drop-shadow
+   ============================================================================ */
+
+.mc-px {
+  font-family: var(--font-px);
+  font-size: var(--px-min-size);
+  line-height: 1.25;
+  text-shadow: var(--px-shadow);
+  letter-spacing: 0.4px;
+}
+
+/* ---------- Panels ---------- */
+.mc-panel {
+  background: var(--surface);
+  color: var(--text-on-dark);
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.16),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.58),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-panel--silver {
+  background: var(--ui-silver);
+  color: var(--text-on-silver);
+  box-shadow:
+    inset 2px 2px 0 var(--bevel-light),
+    inset -2px -2px 0 var(--bevel-silver-dark),
+    0 0 0 2px var(--bevel-outline),
+    0 24px 64px rgba(0, 0, 0, 0.65);
+}
+
+.mc-panel--dark {
+  background: var(--deepslate);
+  color: var(--text-on-dark);
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.12),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.65),
+    0 0 0 2px var(--bevel-outline);
+}
+
+/* ---------- Beveled Minecraft Buttons ---------- */
+.mc-btn {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--font-px);
+  font-size: var(--px-min-size);
+  line-height: 1.2;
+  letter-spacing: 0.4px;
+  color: #FFFFFF;
+  background: var(--btn-bg);
+  padding: calc(10px * var(--ui-scale)) calc(14px * var(--ui-scale));
+  border: 0;
+  cursor: pointer;
+  text-decoration: none;
+  text-shadow: var(--px-shadow);
+  box-shadow:
+    inset 2px 2px 0 var(--bevel-light),
+    inset -2px -2px 0 var(--bevel-dark),
+    0 0 0 2px var(--bevel-outline),
+    0 4px 0 rgba(0, 0, 0, 0.35);
+  transition: background 0.14s ease, transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease;
+  user-select: none;
+}
+
+.mc-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.22) 50%, transparent 70%);
+  transform: translateX(-130%);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.mc-btn:hover:not(:disabled) {
+  background: var(--btn-hover-bg);
+  color: #FFFFFF;
+  transform: translateY(-2px);
+  box-shadow:
+    inset 2px 2px 0 var(--bevel-light),
+    inset -2px -2px 0 var(--bevel-dark),
+    0 0 0 2px var(--bevel-outline),
+    0 6px 14px rgba(0, 0, 0, 0.42);
+}
+
+.mc-btn:hover:not(:disabled)::after {
+  transform: translateX(130%);
+}
+
+.mc-btn:active:not(:disabled) {
+  box-shadow:
+    inset -2px -2px 0 var(--bevel-light),
+    inset 2px 2px 0 var(--bevel-dark),
+    0 0 0 2px var(--bevel-outline);
+  transform: translateY(2px) scale(0.985);
+}
+
+.mc-btn:disabled {
+  background: var(--btn-disabled-bg);
+  color: var(--btn-disabled-fg);
+  cursor: not-allowed;
+  text-shadow: none;
+}
+
+.mc-btn--xp {
+  background: var(--btn-xp-bg);
+  color: #FFFFFF;
+}
+
+.mc-btn--xp:hover:not(:disabled) {
+  background: var(--btn-xp-hover-bg);
+  color: var(--btn-xp-hover-fg);
+  text-shadow: 1px 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.mc-btn--gold {
+  background: var(--gold);
+  color: #2A1E00;
+  text-shadow: 1px 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.mc-btn--gold:hover:not(:disabled) {
+  background: #FFE885;
+  color: #1A1200;
+}
+
+.mc-btn--danger {
+  background: #A83232;
+  color: #FFFFFF;
+}
+
+.mc-btn--danger:hover:not(:disabled) {
+  background: var(--redstone-red);
+  color: #FFFFFF;
+}
+
+.mc-btn--amethyst {
+  background: var(--amethyst);
+  color: #FFFFFF;
+}
+
+.mc-btn--amethyst:hover:not(:disabled) {
+  background: #B38CFF;
+  color: #160A2E;
+  text-shadow: none;
+}
+
+.mc-btn--active,
+.mc-btn[aria-pressed="true"] {
+  background: var(--accent);
+  color: #0E2007;
+  text-shadow: 1px 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.mc-btn--wide {
+  width: 100%;
+}
+
+.mc-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  min-width: calc(36px * var(--ui-scale));
+  min-height: calc(36px * var(--ui-scale));
+  padding: 4px 8px;
+  font-family: var(--font-px);
+  font-size: var(--px-min-size);
+  color: #FFFFFF;
+  background: var(--btn-bg);
+  border: 0;
+  cursor: pointer;
+  text-shadow: var(--px-shadow);
+  box-shadow:
+    inset 2px 2px 0 var(--bevel-light),
+    inset -2px -2px 0 var(--bevel-dark),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-icon-btn:hover:not(:disabled) {
+  background: var(--btn-hover-bg);
+}
+
+.mc-icon-btn:active:not(:disabled) {
+  box-shadow:
+    inset -2px -2px 0 var(--bevel-light),
+    inset 2px 2px 0 var(--bevel-dark),
+    0 0 0 2px var(--bevel-outline);
+  transform: translateY(1px);
+}
+
+.mc-close-btn {
+  width: calc(28px * var(--ui-scale));
+  height: calc(28px * var(--ui-scale));
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: var(--stone-gray);
+  color: #FFFFFF;
+  border: 0;
+  cursor: pointer;
+  font-family: var(--font-px);
+  font-size: var(--px-min-size);
+  line-height: 1;
+  text-shadow: var(--px-shadow);
+  box-shadow:
+    inset 2px 2px 0 var(--bevel-light),
+    inset -2px -2px 0 var(--bevel-dark),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-close-btn:hover {
+  background: var(--btn-hover-bg);
+}
+
+.mc-close-btn:active {
+  box-shadow:
+    inset -2px -2px 0 var(--bevel-light),
+    inset 2px 2px 0 var(--bevel-dark),
+    0 0 0 2px var(--bevel-outline);
+}
+
+/* ---------- Dirt Header (PRD §10.4, 48px) ---------- */
+.mc-dirt-header {
+  min-height: calc(48px * var(--ui-scale));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.08) 0 4px,
+      transparent 4px 12px,
+      rgba(255, 255, 255, 0.05) 12px 16px
+    ),
+    linear-gradient(180deg, var(--dirt-header-top), var(--dirt-header-bottom));
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.25),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.50),
+    0 2px 0 var(--bevel-outline);
+}
+
+.mc-dirt-header__title {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-px);
+  font-size: calc(18px * var(--ui-scale));
+  color: #FFFFFF;
+  text-shadow: var(--px-shadow);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-block-icon {
+  display: inline-block;
+  flex: 0 0 auto;
+  image-rendering: pixelated;
+}
+
+.mc-block-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.mc-bob {
+  animation: mc-bob 2.2s ease-in-out infinite;
+}
+
+@keyframes mc-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+.mc-emis {
+  animation: mc-emis-pulse 3.4s ease-in-out infinite;
+}
+
+@keyframes mc-emis-pulse {
+  0%, 100% { opacity: 0.84; }
+  50% { opacity: 1; }
+}
+
+/* ---------- Inventory Tabs (PRD §10.4) ---------- */
+.mc-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 8px 0;
+  background: var(--ui-silver);
+  border-bottom: 2px solid var(--bevel-outline);
+}
+
+.mc-tab {
+  position: relative;
+  font-family: var(--font-px);
+  font-size: var(--px-min-size);
+  padding: 8px 14px;
+  background: var(--tab-inactive-bg);
+  color: #20202A;
+  border: 0;
+  cursor: pointer;
+  box-shadow:
+    inset 2px 2px 0 var(--tab-inactive-light),
+    inset -2px 0 0 var(--tab-inactive-dark),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-tab:hover:not([aria-selected="true"]) {
+  background: #B4C6F0;
+}
+
+.mc-tab[aria-selected="true"] {
+  background: var(--ui-silver);
+  color: #14141C;
+  margin-bottom: -2px;
+  padding-bottom: 11px;
+  z-index: 2;
+  box-shadow:
+    inset 2px 2px 0 var(--bevel-light),
+    inset -2px 0 0 #7A7A7A,
+    -2px 0 0 var(--bevel-outline),
+    2px 0 0 var(--bevel-outline),
+    0 -2px 0 var(--bevel-outline);
+}
+
+/* ---------- Wooden Sign (Analogy / Error / Notice) ---------- */
+.mc-sign {
+  position: relative;
+  background: linear-gradient(180deg, var(--wood-sign-top), var(--wood-sign-bottom));
+  color: var(--text-on-wood-sign);
+  padding: 12px 14px;
+  font-size: var(--body-size);
+  line-height: 1.5;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.55);
+  box-shadow:
+    inset 2px 2px 0 var(--wood-sign-bevel-light),
+    inset -2px -2px 0 var(--wood-sign-bevel-dark),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-sign__title {
+  font-family: var(--font-px);
+  font-size: var(--px-min-size);
+  color: var(--gold);
+  text-shadow: var(--px-shadow);
+  margin: 0 0 6px;
+}
+
+.mc-sign--error {
+  box-shadow:
+    inset 2px 2px 0 var(--wood-sign-bevel-light),
+    inset -2px -2px 0 var(--wood-sign-bevel-dark),
+    inset 0 0 0 3px rgba(255, 75, 75, 0.55),
+    0 0 0 2px var(--bevel-outline);
+}
+
+/* ---------- Purple-Border Item Tooltip / Mini Card (PRD §10.1) ---------- */
+.mc-tooltip {
+  background: var(--tooltip-bg);
+  color: #FFFFFF;
+  padding: 10px 12px;
+  font-size: calc(14px * var(--ui-scale));
+  line-height: 1.45;
+  box-shadow:
+    inset 2px 2px 0 var(--tooltip-inner-light),
+    inset -2px -2px 0 var(--tooltip-inner-dark),
+    0 0 0 2px var(--bevel-outline),
+    0 8px 24px rgba(0, 0, 0, 0.65);
+}
+
+.mc-tooltip__title {
+  font-family: var(--font-px);
+  font-size: var(--px-min-size);
+  color: var(--gold);
+  text-shadow: var(--px-shadow);
+  margin: 0 0 4px;
+}
+
+/* ---------- Advancement Toast Frame (PRD §10.5, 320x64) ---------- */
+.mc-toast {
+  width: min(320px, 92vw);
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: linear-gradient(180deg, var(--toast-bg-top), var(--toast-bg-bottom));
+  color: #FFFFFF;
+  cursor: pointer;
+  border: 0;
+  text-align: left;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.16),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.65),
+    0 0 0 2px var(--bevel-outline),
+    0 12px 28px rgba(0, 0, 0, 0.55);
+  animation: mc-toast-in 200ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+@keyframes mc-toast-in {
+  from { transform: translateX(340px); opacity: 0.4; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.mc-toast__heading {
+  font-family: var(--font-px);
+  font-size: var(--px-min-size);
+  color: var(--gold);
+  text-shadow: var(--px-shadow);
+}
+
+.mc-toast__name {
+  font-size: calc(15px * var(--ui-scale));
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.mc-toast__hint {
+  font-size: calc(12px * var(--ui-scale));
+  color: var(--text-muted-on-dark);
+}
+
+/* ---------- Dirt & XP Progress Bars ---------- */
+.mc-progress {
+  position: relative;
+  height: calc(18px * var(--ui-scale));
+  background: #161420;
+  box-shadow:
+    inset 2px 2px 0 rgba(0, 0, 0, 0.7),
+    inset -2px -2px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 2px var(--bevel-outline);
+  overflow: hidden;
+}
+
+.mc-progress__fill {
+  position: relative;
+  height: 100%;
+  background: linear-gradient(180deg, #B98A4E, var(--dirt-brown));
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28);
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+}
+
+.mc-progress__fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: mc-bar-sheen 2.1s linear infinite;
+}
+
+@keyframes mc-bar-sheen {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.mc-progress--xp .mc-progress__fill {
+  background: linear-gradient(180deg, #B6FF7A, var(--xp-green));
+}
+
+.mc-progress--accent .mc-progress__fill {
+  background: linear-gradient(180deg, var(--accent), var(--accent2));
+}
+
+.mc-progress__label {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-px);
+  font-size: calc(14px * var(--ui-scale));
+  color: #FFFFFF;
+  text-shadow: 1px 1px 0 #000000, -1px -1px 0 #000000;
+}
+
+/* ---------- Chips & Badges ---------- */
+.mc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: var(--deepslate);
+  color: var(--diamond-cyan);
+  font-size: calc(13px * var(--ui-scale));
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--bevel-outline);
+}
+
+.mc-chip--gold { color: var(--gold); }
+.mc-chip--xp { color: var(--xp-green); }
+.mc-chip--red { color: var(--redstone-red); }
+.mc-chip--amethyst { color: var(--amethyst); }
+
+/* ---------- Form Controls (Sliders, Selects, Inputs) ---------- */
+.mc-input,
+.mc-select {
+  width: 100%;
+  padding: 9px 12px;
+  font-family: var(--font-body);
+  font-size: var(--body-size);
+  color: #FFFFFF;
+  background: var(--overlay);
+  border: 0;
+  box-shadow:
+    inset 2px 2px 0 rgba(0, 0, 0, 0.65),
+    inset -2px -2px 0 rgba(255, 255, 255, 0.12),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 14px;
+  background: var(--deepslate);
+  cursor: pointer;
+  box-shadow:
+    inset 2px 2px 0 rgba(0, 0, 0, 0.7),
+    inset -2px -2px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 22px;
+  background: var(--dirt-brown);
+  box-shadow:
+    inset 2px 2px 0 #C89158,
+    inset -2px -2px 0 #5C3D21,
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-range::-moz-range-thumb {
+  border: 0;
+  width: 16px;
+  height: 22px;
+  background: var(--dirt-brown);
+  box-shadow:
+    inset 2px 2px 0 #C89158,
+    inset -2px -2px 0 #5C3D21,
+    0 0 0 2px var(--bevel-outline);
+}
+
+/* ---------- Modal Scrim & Entrance Animation ---------- */
+.mc-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: var(--obsidian-scrim);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  backdrop-filter: blur(4px);
+  animation: mc-scrim-in 180ms ease-out;
+}
+
+@keyframes mc-scrim-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.mc-modal-pop {
+  animation: mc-pop 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mc-pop {
+  0% { transform: translateY(16px) scale(0.93); opacity: 0; }
+  70% { transform: translateY(-2px) scale(1.012); opacity: 1; }
+  100% { transform: translateY(0) scale(1.0); opacity: 1; }
+}
+
+.mc-shake {
+  animation: mc-shake 340ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes mc-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+.mc-flash-ok {
+  animation: mc-flash-ok 480ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mc-flash-ok {
+  0% { transform: scale(0.98); box-shadow: inset 0 0 0 4px var(--xp-green), 0 0 22px rgba(128, 255, 32, 0.55), 0 0 0 2px var(--bevel-outline); }
+  50% { transform: scale(1.018); box-shadow: inset 0 0 0 3px #B6FF7A, 0 0 18px rgba(128, 255, 32, 0.45), 0 0 0 2px var(--bevel-outline); }
+  100% { transform: scale(1); box-shadow: inset 2px 2px 0 var(--bevel-light), inset -2px -2px 0 var(--bevel-dark), 0 0 0 2px var(--bevel-outline); }
+}
+
+/* ---------- Site-Wide Page, Card & Celebration Animations ---------- */
+.mc-fade-up {
+  animation: mc-fade-up 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mc-stagger-1 { animation-delay: 50ms; }
+.mc-stagger-2 { animation-delay: 110ms; }
+.mc-stagger-3 { animation-delay: 170ms; }
+.mc-stagger-4 { animation-delay: 230ms; }
+
+@keyframes mc-fade-up {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.mc-card-hover {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+}
+
+.mc-card-hover:hover {
+  transform: translateY(-4px);
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.22),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.62),
+    0 0 0 2px var(--gold),
+    0 12px 24px rgba(0, 0, 0, 0.48);
+}
+
+.mc-dropzone-pulse {
+  animation: mc-drop-glow 2.6s ease-in-out infinite;
+}
+
+@keyframes mc-drop-glow {
+  0%, 100% { box-shadow: inset 2px 2px 0 rgba(255,255,255,0.16), inset -2px -2px 0 rgba(0,0,0,0.58), 0 0 0 2px var(--bevel-outline), 0 0 0 0 rgba(128, 255, 32, 0.0); }
+  50% { box-shadow: inset 2px 2px 0 rgba(255,255,255,0.22), inset -2px -2px 0 rgba(0,0,0,0.58), 0 0 0 2px var(--xp-green), 0 0 22px rgba(128, 255, 32, 0.22); }
+}
+
+.mc-voxel-loader {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.mc-voxel-loader span {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  background: var(--xp-green);
+  box-shadow: inset 2px 2px 0 rgba(255,255,255,0.45), inset -2px -2px 0 rgba(0,0,0,0.45), 0 0 0 2px #000;
+  animation: mc-cube-bounce 0.9s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.mc-voxel-loader span:nth-child(2) {
+  background: var(--gold);
+  animation-delay: 0.14s;
+}
+
+.mc-voxel-loader span:nth-child(3) {
+  background: var(--diamond-cyan);
+  animation-delay: 0.28s;
+}
+
+@keyframes mc-cube-bounce {
+  0%, 80%, 100% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-10px) scale(1.12); }
+}
+
+.mc-trophy-bounce {
+  display: inline-block;
+  animation: mc-trophy-bounce 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  filter: drop-shadow(0 6px 14px rgba(255, 215, 0, 0.45));
+}
+
+@keyframes mc-trophy-bounce {
+  0%, 100% { transform: translateY(0) scale(1) rotate(0deg); }
+  30% { transform: translateY(-12px) scale(1.12) rotate(-5deg); }
+  55% { transform: translateY(-4px) scale(1.04) rotate(4deg); }
+  75% { transform: translateY(-7px) scale(1.06) rotate(-2deg); }
+}
+
+/* ---------- Arabic & RTL Support ---------- */
+.mc-rtl {
+  direction: rtl;
+  text-align: right;
+  font-family: 'Cairo', 'Noto Sans Arabic', 'Tahoma', 'Segoe UI', system-ui, sans-serif;
+  line-height: 1.75;
+}
+
+.mc-rtl .mc-dirt-header__title,
+.mc-rtl .mc-sign__title {
+  font-family: 'Cairo', 'Noto Sans Arabic', 'Tahoma', system-ui, sans-serif;
+  letter-spacing: 0;
+}
+
+/* ---------- Brand Lockup (PRD §10.1, ERP AB-01) ---------- */
+.mc-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.mc-brand__e {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: calc(40px * var(--ui-scale));
+  height: calc(40px * var(--ui-scale));
+  box-shadow: 0 0 0 2px var(--bevel-outline);
+}
+
+.mc-brand__e-letter {
+  position: relative;
+  z-index: 2;
+  font-family: var(--font-px);
+  font-size: calc(22px * var(--ui-scale));
+  font-weight: 700;
+  color: #FFFFFF;
+  text-shadow: 2px 2px 0 #000000;
+}
+
+.mc-brand__wordmark {
+  font-family: var(--font-px);
+  font-size: calc(20px * var(--ui-scale));
+  color: #FFFFFF;
+  text-shadow: var(--px-shadow);
+  letter-spacing: 1px;
+}
+
+.mc-brand__sub {
+  display: block;
+  font-size: calc(13px * var(--ui-scale));
+  color: var(--gold);
+  font-weight: 700;
+}
+
+/* ---------- Colorblind Pattern Layer Badge ---------- */
+.mc-cb-badge {
+  display: none;
+  font-family: var(--font-px);
+  font-size: calc(12px * var(--ui-scale));
+  background: #000000;
+  color: #FFFFFF;
+  padding: 2px 5px;
+}
+
+html[data-cb="on"] .mc-cb-badge {
+  display: inline-block;
+}
+
+/* ---------- Reduced Motion Global Overrides (PRD §10.9, FR-1102) ---------- */
+html[data-motion="off"] .mc-bob,
+html[data-motion="off"] .mc-emis,
+html[data-motion="off"] .mc-toast,
+html[data-motion="off"] .mc-modal-pop,
+html[data-motion="off"] .mc-shake,
+html[data-motion="off"] .mc-flash-ok,
+html[data-motion="off"] .mc-progress__fill {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion="force-on"]) .mc-bob,
+  html:not([data-motion="force-on"]) .mc-emis,
+  html:not([data-motion="force-on"]) .mc-toast,
+  html:not([data-motion="force-on"]) .mc-modal-pop,
+  html:not([data-motion="force-on"]) .mc-shake,
+  html:not([data-motion="force-on"]) .mc-flash-ok,
+  html:not([data-motion="force-on"]) .mc-progress__fill {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- Topbar Navigation ---------- */
+.mc-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  background: linear-gradient(180deg, #3A2A1C, #2A1E14);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.6),
+    0 2px 0 #000000;
+}
+
+/* ---------- Gallery Grid ---------- */
+.mc-gallery {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.mc-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+/* ---------- WCAG 2.1 AA High-Contrast Keyboard Focus Ring (NFR-09, DoD-17) ---------- */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+  outline: 3px solid var(--gold) !important;
+  outline-offset: 2px !important;
+}
+
+/* ---------- First-Person Left-Side Hand & Held Item ---------- */
+.mc-fp-hand-left {
+  position: fixed;
+  left: 28px;
+  bottom: -14px;
+  z-index: 12;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+  transform-origin: bottom left;
+  transition: transform 90ms linear;
+}
+
+.mc-fp-hand-left--idle {
+  animation: mc-hand-idle 2.8s ease-in-out infinite;
+}
+
+.mc-fp-hand-left--walking {
+  animation: mc-hand-bob 0.48s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.mc-fp-hand-left--swinging {
+  animation: mc-hand-swing 0.24s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes mc-hand-idle {
+  0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
+  50% { transform: translate(2px, -4px) rotate(0.8deg); }
+}
+
+@keyframes mc-hand-bob {
+  0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
+  25% { transform: translate(7px, -9px) rotate(2.5deg); }
+  50% { transform: translate(12px, -2px) rotate(1deg); }
+  75% { transform: translate(5px, -10px) rotate(-1.5deg); }
+}
+
+@keyframes mc-hand-swing {
+  0% { transform: translate(0px, 0px) rotate(0deg) scale(1); }
+  25% { transform: translate(-8px, -14px) rotate(-10deg) scale(1.03); }
+  58% { transform: translate(44px, -28px) rotate(30deg) scale(1.06); }
+  100% { transform: translate(0px, 0px) rotate(0deg) scale(1); }
+}
+
+.mc-fp-arm {
+  position: relative;
+  width: 72px;
+  height: 148px;
+  transform: rotate(16deg);
+  display: flex;
+  flex-direction: column;
+  border: 2px solid #000000;
+  box-shadow:
+    inset 4px 4px 0 rgba(255, 255, 255, 0.28),
+    inset -4px -4px 0 rgba(0, 0, 0, 0.45),
+    4px 4px 0 rgba(0, 0, 0, 0.5);
+  background: linear-gradient(180deg, #E2B38A 0%, #D09A6C 52%, #3B7D6C 52%, #2B5E50 100%);
+}
+
+.mc-fp-held-item {
+  position: absolute;
+  top: -54px;
+  left: 34px;
+  transform: rotate(-18deg) scaleX(-1);
+  filter: drop-shadow(3px 3px 0 #000000);
+  image-rendering: pixelated;
+}
+
+html[data-motion="off"] .mc-fp-hand-left--idle,
+html[data-motion="off"] .mc-fp-hand-left--walking,
+html[data-motion="off"] .mc-fp-hand-left--swinging,
+html[data-motion="off"] .mc-fade-up,
+html[data-motion="off"] .mc-dropzone-pulse,
+html[data-motion="off"] .mc-voxel-loader span,
+html[data-motion="off"] .mc-trophy-bounce,
+html[data-motion="off"] .mc-progress__fill::after {
+  animation: none !important;
+}

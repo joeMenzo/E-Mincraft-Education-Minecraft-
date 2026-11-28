@@ -1,0 +1,20 @@
+E-Minecraft Self-Hosted Typography License Manifest (PRD §14 / DoD-20)
+=======================================================================
+
+All fonts bundled in this directory are licensed under the SIL Open Font License 1.1 (OFL).
+Zero Mojang, Microsoft, or proprietary fonts are present anywhere in this repository.
+
+1. Silkscreen (Regular 400, Bold 700)
+   - Author: Jason Kottke
+   - Upstream: https://github.com/google/fonts/tree/main/ofl/silkscreen
+   - License: SIL Open Font License 1.1 (see LICENSE-SILKSCREEN-OFL.txt)
+
+2. Jersey 10 (Regular 400)
+   - Author: Sarah Cadigan-Fried
+   - Upstream: https://github.com/google/fonts/tree/main/ofl/jersey10
+   - License: SIL Open Font License 1.1 (see LICENSE-JERSEY10-OFL.txt)
+
+3. Atkinson Hyperlegible (Regular 400, Bold 700, Italic 400i)
+   - Author: Braille Institute of America
+   - Upstream: https://github.com/google/fonts/tree/main/ofl/atkinsonhyperlegible
+   - License: SIL Open Font License 1.1 (see LICENSE-ATKINSON-OFL.txt)

@@ -1,0 +1,528 @@
+/* ============================================================================
+   Knowledge Popup, Quiz, Mind Map, HUD, Codex, Advancements & Responsive CSS
+   Strict PRD §10.3–10.10 compliance.
+   ============================================================================ */
+
+/* ---------- Knowledge Popup (PRD §10.4) ---------- */
+.mc-popup {
+  width: min(calc(640px * var(--ui-scale)), 90vw);
+  max-width: 90vw;
+  min-height: min(calc(480px * var(--ui-scale)), 85vh);
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-silver);
+  color: var(--text-on-silver);
+  box-shadow:
+    inset 2px 2px 0 var(--bevel-light),
+    inset -2px -2px 0 var(--bevel-silver-dark),
+    0 0 0 2px var(--bevel-outline),
+    0 30px 80px rgba(0, 0, 0, 0.72);
+}
+
+.mc-popup__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+  background: var(--ui-silver);
+  color: var(--text-on-silver);
+}
+
+.mc-popup__learn-text {
+  margin: 0 0 12px;
+  font-size: calc(17px * var(--ui-scale));
+  line-height: 1.55;
+  color: var(--text-on-silver);
+}
+
+.mc-popup__example {
+  margin: 10px 0 12px;
+  padding: 6px 10px;
+  border-left: 4px solid var(--dirt-brown);
+  color: var(--text-secondary-on-silver);
+  font-size: calc(15px * var(--ui-scale));
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.mc-rtl .mc-popup__example {
+  border-left: 0;
+  border-right: 4px solid var(--dirt-brown);
+}
+
+.mc-tab-pane-in {
+  animation: mc-tab-pane-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mc-tab-pane-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.mc-popup__hook {
+  margin-top: 12px;
+  background: var(--deepslate);
+  color: var(--text-on-dark);
+  padding: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.1),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-popup__disclosure {
+  margin-top: 10px;
+  font-size: calc(13px * var(--ui-scale));
+  color: #3E3E4C;
+  font-style: italic;
+}
+
+.mc-popup__footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #B0B0B0;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.45), 0 -2px 0 var(--bevel-outline);
+}
+
+.mc-popup__footer .mc-btn {
+  flex: 1 1 160px;
+}
+
+/* Enchanting-Glyph Shimmer Skeleton (FR-507) */
+.mc-glyph-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.mc-glyph-bar {
+  height: 22px;
+  background: linear-gradient(90deg, #9E9E9E 25%, #B4B4C2 50%, #9E9E9E 75%);
+  background-size: 200% 100%;
+  box-shadow: inset 0 0 0 2px #5A5A5A;
+  animation: mc-shimmer 1.4s linear infinite;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  font-family: var(--font-px);
+  font-size: 14px;
+  color: var(--tooltip-bg);
+  letter-spacing: 6px;
+}
+
+@keyframes mc-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+html[data-motion="off"] .mc-glyph-bar {
+  animation: none;
+}
+
+/* ---------- Quiz Tab (PRD §10.4, FR-801/802) ---------- */
+.mc-quiz-parchment {
+  background: var(--quiz-parchment-bg);
+  color: #20202A;
+  padding: 14px;
+  font-size: calc(17px * var(--ui-scale));
+  font-weight: 700;
+  margin-bottom: 12px;
+  box-shadow:
+    inset 2px 2px 0 var(--quiz-parchment-light),
+    inset -2px -2px 0 var(--quiz-parchment-dark),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-quiz-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  margin: 0 0 8px;
+  padding: 12px 14px;
+  font-family: var(--font-body);
+  font-size: calc(16px * var(--ui-scale));
+  font-weight: 700;
+  color: #FFFFFF;
+  background: var(--stone-gray);
+  border: 0;
+  cursor: pointer;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.55);
+  box-shadow:
+    inset 2px 2px 0 var(--bevel-light),
+    inset -2px -2px 0 var(--bevel-dark),
+    0 0 0 2px var(--bevel-outline);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background 140ms ease, box-shadow 140ms ease;
+}
+
+.mc-rtl .mc-quiz-opt {
+  text-align: right;
+  font-family: 'Cairo', 'Noto Sans Arabic', 'Tahoma', 'Segoe UI', system-ui, sans-serif;
+}
+
+.mc-quiz-opt:hover:not(:disabled) {
+  background: var(--btn-hover-bg);
+  transform: translateX(4px);
+  box-shadow:
+    inset 2px 2px 0 var(--bevel-light),
+    inset -2px -2px 0 var(--bevel-dark),
+    0 0 0 2px var(--gold);
+}
+
+.mc-rtl .mc-quiz-opt:hover:not(:disabled) {
+  transform: translateX(-4px);
+}
+
+.mc-quiz-opt:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.mc-quiz-opt--ok {
+  background: var(--quiz-option-correct-bg);
+}
+
+.mc-quiz-opt--no {
+  background: var(--quiz-option-wrong-bg);
+}
+
+.mc-quiz-exp {
+  margin: -4px 0 10px;
+  padding: 9px 12px;
+  background: #D6D6D6;
+  color: #20202A;
+  font-size: calc(14px * var(--ui-scale));
+  box-shadow:
+    inset 2px 2px 0 #EFEFEF,
+    inset -2px -2px 0 #9A9A9A,
+    0 0 0 2px var(--bevel-outline);
+  animation: mc-exp-reveal 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mc-exp-reveal {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ---------- Mind Map SVG Viewport (PRD §10.6) ---------- */
+.mc-mindmap-wrap {
+  position: relative;
+  height: 290px;
+  background: #1B1924;
+  overflow: hidden;
+  cursor: grab;
+  box-shadow: inset 0 0 0 2px var(--bevel-outline);
+  touch-action: none;
+}
+
+.mc-mindmap-wrap:active {
+  cursor: grabbing;
+}
+
+.mc-mindmap-wrap svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.mc-mindmap-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.mc-mindmap-minicard {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  max-width: 260px;
+  z-index: 4;
+}
+
+/* ---------- World HUD Overlay (PRD §10.3) ---------- */
+.mc-world-viewport {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.mc-world-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  image-rendering: pixelated;
+}
+
+.mc-hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+}
+
+.mc-hud__tl {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+  max-width: 260px;
+}
+
+.mc-minimap-frame {
+  width: 136px;
+  height: 96px;
+  padding: 2px;
+  background: var(--deepslate);
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.2),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.7),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-hud__tr {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.mc-hud__tr-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mc-toast-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-end;
+  z-index: 9000;
+}
+
+.mc-hud__center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.mc-crosshair {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mc-crosshair--target {
+  transform: scale(1.22);
+}
+
+.mc-crosshair--target::before,
+.mc-crosshair--target::after {
+  background: var(--gold);
+  box-shadow: 0 0 8px rgba(255, 215, 0, 0.75), 0 0 0 1px rgba(0, 0, 0, 0.85);
+}
+
+.mc-xp-flash {
+  animation: mc-xp-burst 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mc-xp-burst {
+  0% { opacity: 0; transform: translateY(10px) scale(0.8); }
+  40% { opacity: 1; transform: translateY(-4px) scale(1.12); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.mc-pill-in {
+  animation: mc-pill-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mc-pill-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.mc-crosshair::before,
+.mc-crosshair::after {
+  content: "";
+  position: absolute;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75);
+}
+
+.mc-crosshair::before {
+  top: 8px;
+  left: 0;
+  width: 18px;
+  height: 2px;
+}
+
+.mc-crosshair::after {
+  left: 8px;
+  top: 0;
+  width: 2px;
+  height: 18px;
+}
+
+.mc-hud__bottom {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.mc-hotbar {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  background: rgba(20, 18, 26, 0.84);
+  box-shadow: 0 0 0 2px var(--bevel-outline);
+}
+
+.mc-hotbar-slot {
+  position: relative;
+  width: calc(44px * var(--ui-scale));
+  height: calc(44px * var(--ui-scale));
+  display: grid;
+  place-items: center;
+  background: var(--hotbar-slot-bg);
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  box-shadow:
+    inset 2px 2px 0 var(--hotbar-slot-dark),
+    inset -2px -2px 0 var(--hotbar-slot-light),
+    0 0 0 2px var(--bevel-outline);
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background 140ms ease, box-shadow 140ms ease;
+}
+
+.mc-hotbar-slot:hover {
+  transform: translateY(-3px);
+}
+
+.mc-hotbar-slot--active {
+  box-shadow:
+    inset 0 0 0 3px var(--gold),
+    0 0 0 2px var(--bevel-outline),
+    0 0 12px rgba(255, 215, 0, 0.45);
+  background: #A0A0B0;
+  transform: translateY(-4px) scale(1.06);
+}
+
+.mc-hotbar-slot__num {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  font-family: var(--font-px);
+  font-size: 10px;
+  color: #FFFFFF;
+  text-shadow: 1px 1px 0 #000000;
+}
+
+/* ---------- Captions Pulse Bar (FR-1102, DoD-16) ---------- */
+.mc-captions-bar {
+  position: fixed;
+  right: 14px;
+  bottom: 18px;
+  z-index: 9100;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.mc-caption-pill {
+  padding: 6px 12px;
+  background: rgba(16, 12, 24, 0.92);
+  color: var(--gold);
+  font-family: var(--font-px);
+  font-size: var(--px-min-size);
+  box-shadow:
+    inset 2px 2px 0 var(--tooltip-inner-light),
+    0 0 0 2px var(--bevel-outline);
+}
+
+/* ---------- Advancement Tree Frames (PRD §10.5) ---------- */
+.mc-adv-node {
+  display: inline-grid;
+  place-items: center;
+  padding: 8px;
+  cursor: pointer;
+  border: 0;
+  background: var(--surface);
+  color: #FFFFFF;
+  text-align: center;
+  box-shadow:
+    inset 2px 2px 0 rgba(255, 255, 255, 0.25),
+    inset -2px -2px 0 rgba(0, 0, 0, 0.65),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-adv-node--goal {
+  box-shadow:
+    inset 0 0 0 3px var(--gold),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-adv-node--challenge {
+  box-shadow:
+    inset 0 0 0 3px var(--amethyst),
+    0 0 0 2px var(--bevel-outline),
+    0 0 0 4px var(--amethyst);
+}
+
+.mc-adv-node--locked {
+  filter: grayscale(1);
+  opacity: 0.42;
+}
+
+/* ---------- Responsive Breakpoints (PRD §10.10) ---------- */
+@media (max-width: 1023px) {
+  .mc-hotbar-slot {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+@media (max-width: 767px) {
+  .mc-popup {
+    width: 96vw;
+    max-width: 96vw;
+    min-height: 82vh;
+    max-height: 92vh;
+  }
+
+  .mc-minimap-frame {
+    display: none;
+  }
+
+  .mc-hotbar-slot {
+    width: 44px;
+    height: 44px;
+  }
+}

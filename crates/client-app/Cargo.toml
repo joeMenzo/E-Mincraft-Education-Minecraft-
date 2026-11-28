@@ -1,0 +1,63 @@
+[package]
+name = "emc-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "emc_client"
+path = "src/lib.rs"
+
+[[bin]]
+name = "emc-client"
+path = "src/main.rs"
+
+[features]
+default = ["dev-gallery"]
+dev-gallery = []
+p1-touch = []
+p1-lite = []
+p1-tts = []
+p1-atlas = []
+p1-librarian = []
+p1-day-night = []
+p1-streaks = []
+p1-exports = []
+p1-all = [
+    "p1-touch",
+    "p1-lite",
+    "p1-tts",
+    "p1-atlas",
+    "p1-librarian",
+    "p1-day-night",
+    "p1-streaks",
+    "p1-exports",
+]
+
+[dependencies]
+emc-core.workspace = true
+emc-engine.workspace = true
+glam.workspace = true
+leptos.workspace = true
+leptos_router.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+futures.workspace = true
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+js-sys.workspace = true
+web-sys.workspace = true
+console_error_panic_hook.workspace = true
+gloo-events.workspace = true
+gloo-timers.workspace = true
+gloo-storage.workspace = true
+gloo-net.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+emc-pdf = { path = "../pdf" }
+fantoccini = { version = "0.21", default-features = false, features = ["rustls-tls"] }
+tokio = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }

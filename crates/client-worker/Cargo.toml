@@ -1,0 +1,24 @@
+[package]
+name = "emc-mesher-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "emc_mesher_worker"
+path = "src/lib.rs"
+
+[[bin]]
+name = "emc-mesher-worker"
+path = "src/main.rs"
+
+[dependencies]
+emc-core.workspace = true
+emc-engine.workspace = true
+bytemuck.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+js-sys.workspace = true
+web-sys.workspace = true
+console_error_panic_hook.workspace = true
