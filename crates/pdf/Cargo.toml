@@ -1,0 +1,30 @@
+[package]
+name = "emc-pdf"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "emc_pdf"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gen-fixtures"
+path = "src/bin/gen_fixtures.rs"
+
+[features]
+default = []
+ocr = []
+
+[dependencies]
+emc-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+hex.workspace = true
+blake3.workspace = true
+lopdf.workspace = true
+whatlang.workspace = true
+secrecy.workspace = true
+zeroize.workspace = true
+thiserror.workspace = true

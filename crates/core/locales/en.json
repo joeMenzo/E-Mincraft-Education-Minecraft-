@@ -1,0 +1,100 @@
+{
+  "errors": {
+    "DOCUMENT_TOO_LARGE": {
+      "sign_title": "Parchment Too Heavy!",
+      "sign_body": "This PDF exceeds the 50 MB limit. Try compressing images or splitting it into smaller units!"
+    },
+    "PAGE_LIMIT_EXCEEDED": {
+      "sign_title": "Parchment Too Long!",
+      "sign_body": "This PDF exceeds the 300-page limit. Try splitting it by unit so no page is skipped!"
+    },
+    "CORRUPT_OR_INVALID_PDF": {
+      "sign_title": "Cracked Parchment!",
+      "sign_body": "We couldn't read this file as a valid PDF. Please choose another PDF document."
+    },
+    "PASSWORD_REQUIRED": {
+      "sign_title": "Locked Tome!",
+      "sign_body": "This PDF is password-protected. Enter its password to unlock it in memory (we never store it)."
+    },
+    "INVALID_PDF_PASSWORD": {
+      "sign_title": "Wrong Key!",
+      "sign_body": "That password didn't unlock this PDF. Please check the password and try again."
+    },
+    "SCANNED_PDF_OCR_UNAVAILABLE": {
+      "sign_title": "Scanned Pages Detected!",
+      "sign_body": "This PDF contains mostly scanned images without selectable text, and OCR is not enabled on this server."
+    },
+    "SCANNED_PDF_OCR_FAILED": {
+      "sign_title": "Faded Ink!",
+      "sign_body": "Optical Character Recognition could not extract enough readable text from these scanned pages."
+    },
+    "NON_TEXT_DOCUMENT": {
+      "sign_title": "No Study Text Found!",
+      "sign_body": "This file looks like blueprints, sheet music, or artwork with fewer than 30 words to teach."
+    },
+    "ENCODING_CORRUPT": {
+      "sign_title": "Garbled Runes!",
+      "sign_body": "The font encoding in this PDF produced unreadable symbols. Try re-exporting the PDF with embedded fonts."
+    },
+    "CONTENT_POLICY_REFUSAL": {
+      "sign_title": "Off-Limits Scroll!",
+      "sign_body": "This document triggered our safety filter and cannot be turned into a study world."
+    },
+    "UNAUTHENTICATED": {
+      "sign_title": "Who Goes There?",
+      "sign_body": "Please start a guest session or sign in to enter the World Library."
+    },
+    "FORBIDDEN": {
+      "sign_title": "Ward Sealed!",
+      "sign_body": "You do not have permission to access this resource."
+    },
+    "GUARDIAN_REQUIRES_DIAMOND_PICKAXE": {
+      "sign_title": "Diamond Pickaxe Required!",
+      "sign_body": "Master more Knowledge Units to forge the Diamond Pickaxe before challenging the Knowledge Guardian!"
+    },
+    "INSIGHT_CRYSTAL_REQUIRES_IRON": {
+      "sign_title": "Iron Pickaxe Needed!",
+      "sign_body": "Learn at least 15 Knowledge Units to upgrade to the Iron Pickaxe and mine Insight Crystals!"
+    },
+    "REGION_LOCKED": {
+      "sign_title": "Rune Door Sealed!",
+      "sign_body": "Learn at least 60% of the previous region's Knowledge Units (or enable Free Roam) to open this Rune Door!"
+    },
+    "NOT_FOUND": {
+      "sign_title": "Missing Chunk!",
+      "sign_body": "We couldn't find that world, document, or Knowledge Unit."
+    },
+    "REVISION_CONFLICT": {
+      "sign_title": "Timeline Out of Sync!",
+      "sign_body": "Your client revision is ahead of the server. Please refresh progress to synchronize."
+    },
+    "INVALID_ATTEMPT_NONCE": {
+      "sign_title": "Quiz Scroll Already Used!",
+      "sign_body": "That quiz attempt was already submitted or expired. Open the quiz again for a fresh set!"
+    },
+    "SOURCE_DELETED_REBUILD_UNAVAILABLE": {
+      "sign_title": "Source PDF Removed!",
+      "sign_body": "The original PDF was deleted to save space. You can still reopen this world or re-roll its decorations!"
+    },
+    "VALIDATION_FAILED": {
+      "sign_title": "Invalid Crafting Recipe!",
+      "sign_body": "One or more request fields did not match the expected format."
+    },
+    "RATE_LIMITED": {
+      "sign_title": "Catch Your Breath, Miner!",
+      "sign_body": "You're sending requests too quickly. Wait a moment before swinging your pickaxe again."
+    },
+    "LLM_STAGE_TIMEOUT": {
+      "sign_title": "The Librarian Paused!",
+      "sign_body": "A world-building stage timed out. Click Retry to resume right where it left off!"
+    },
+    "MANIFEST_VALIDATION_FAILED": {
+      "sign_title": "Architect's Compass Slipped!",
+      "sign_body": "World validation found an unreachable cluster. Click Retry to rebuild the terrain layout."
+    },
+    "INTERNAL": {
+      "sign_title": "Redstone Short-Circuit!",
+      "sign_body": "Something unexpected went wrong inside the workshop. Please try again."
+    }
+  }
+}

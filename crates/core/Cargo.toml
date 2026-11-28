@@ -1,0 +1,23 @@
+[package]
+name = "emc-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "emc_core"
+path = "src/lib.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+blake3.workspace = true
+indexmap = { version = "2", features = ["serde"] }
+rand_core.workspace = true
+rand_chacha.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

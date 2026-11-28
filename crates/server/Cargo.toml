@@ -1,0 +1,60 @@
+[package]
+name = "emc-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "emc_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "emc-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "emc-demo"
+path = "src/bin/demo.rs"
+
+[features]
+default = ["ocr", "librarian", "exports"]
+ocr = ["emc-pipeline/ocr", "emc-pdf/ocr"]
+librarian = ["emc-pipeline/librarian"]
+exports = ["emc-pipeline/exports"]
+
+[dependencies]
+emc-core.workspace = true
+emc-pdf.workspace = true
+emc-worldgen.workspace = true
+emc-pipeline.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+blake3.workspace = true
+sha2.workspace = true
+hex.workspace = true
+base64.workspace = true
+rand.workspace = true
+rand_core.workspace = true
+rand_chacha.workspace = true
+async-trait.workspace = true
+futures.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+axum.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+http.workspace = true
+bytes.workspace = true
+indexmap = { version = "2", features = ["serde"] }
+parking_lot = "0.12"
+tracing.workspace = true
+tracing-subscriber.workspace = true
+secrecy.workspace = true
+zeroize.workspace = true
+aes-gcm.workspace = true
+argon2.workspace = true
+jsonwebtoken.workspace = true
+thiserror.workspace = true
+anyhow.workspace = true
