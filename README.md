@@ -103,5 +103,5 @@ cp scripts/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
 
 ## Key Docs
 - [PRD.md](PRD.md) — Product requirements, NFRs (§12), legal (§14), Definition of Done (§17)
-- [DESIGN.md](DESIGN.md) — Visual design system, tokens, accessibility, and release checklist (§16)
+- [Design.md](Design.md) — Visual design system, tokens, accessibility, and release checklist (§16)
 - [docs/TEST-PLAN.md](docs/TEST-PLAN.md) · [docs/REVIEW.md](docs/REVIEW.md) · [docs/RELEASE-GATE.md](docs/RELEASE-GATE.md) · [docs/ROLLBACK.md](docs/ROLLBACK.md)
