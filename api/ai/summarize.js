@@ -98,17 +98,21 @@ async function callOpenAiJson(cfg, systemPrompt, userPrompt) {
 
 async function callGeminiJson(cfg, systemPrompt, userPrompt) {
   const models = [cfg.model];
-  if (cfg.model !== 'gemini-2.5-flash') models.push('gemini-2.5-flash');
-  if (cfg.model !== 'gemini-2.0-flash') models.push('gemini-2.0-flash');
+  for (const fallback of ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview']) {
+    if (!models.includes(fallback)) models.push(fallback);
+  }
 
   let lastErr = null;
   for (const model of models) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
-    )}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+    )}:generateContent`;
     const resp = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': cfg.apiKey,
+      },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
