@@ -48,6 +48,12 @@ pub struct ActivePopup {
     pub opened_at_ms: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ControlDeviceMode {
+    Pc,
+    Mobile,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SyncStatus {
     Online,
@@ -148,6 +154,7 @@ pub struct WorldSessionStore {
     pub pdf_completed: RwSignal<bool>,
     pub hand_swinging: RwSignal<bool>,
     pub hand_moving: RwSignal<bool>,
+    pub device_mode: RwSignal<Option<ControlDeviceMode>>,
 }
 
 impl WorldSessionStore {
@@ -220,11 +227,13 @@ impl WorldSessionStore {
             pdf_completed: RwSignal::new(false),
             hand_swinging: RwSignal::new(false),
             hand_moving: RwSignal::new(false),
+            device_mode: RwSignal::new(None),
         }
     }
 
     pub fn any_modal_open(&self) -> bool {
-        self.active_popup.get().is_some()
+        self.device_mode.get().is_none()
+            || self.active_popup.get().is_some()
             || self.codex_open.get()
             || self.adv_tree_open.get()
             || self.pause_open.get()

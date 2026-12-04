@@ -122,6 +122,6 @@ jobs:
           curl -fsS "$TARGET_URL/config.json"
           curl -fsS "$TARGET_URL/api/ai/summarize" && echo ""
           WASM_FILE=$(basename "$(ls crates/client-app/dist/*.wasm | head -n 1)")
-          MIME=$(curl -fsSI "$TARGET_URL/$WASM_FILE" | tr -d '\r' | grep -i '^content-type:' | awk '{print $2}')
+          MIME=$(curl -fsSI --retry 6 --retry-delay 2 --retry-all-errors "$TARGET_URL/$WASM_FILE" | tr -d '\r' | grep -i '^content-type:' | awk '{print $2}')
           echo "WASM Content-Type: $MIME"
           echo "$MIME" | grep -qi "application/wasm"

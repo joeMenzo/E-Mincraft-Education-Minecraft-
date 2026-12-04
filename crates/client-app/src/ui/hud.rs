@@ -4,7 +4,7 @@
 //! Settings Gear, FIFO Advancement Toast Stack (max 3 visible, hover-pause, 5s dwell),
 //! Offline/Streaming/Mini-World banners, and Captions Pulse Bar.
 
-use crate::state::{SyncStatus, WorldSessionStore};
+use crate::state::{ControlDeviceMode, SyncStatus, WorldSessionStore};
 use crate::ui::primitives::{
     BlockIcon, McChip, McIconButton, McProgressBar, McProgressVariant, McSign, PickaxeIcon,
 };
@@ -202,6 +202,32 @@ pub fn WorldHud(
                                 <McChip tone=if bk.is_2d() { "gold" } else { "xp" }>
                                     {bk.label()}
                                 </McChip>
+                            }
+                        })
+                    }}
+                    {move || {
+                        session.device_mode.get().map(|dm| {
+                            let label = match dm {
+                                ControlDeviceMode::Pc => "🖥️ PC",
+                                ControlDeviceMode::Mobile => "📱 Mobile",
+                            };
+                            view! {
+                                <button
+                                    type="button"
+                                    class="mc-btn"
+                                    data-testid="hud-device-toggle"
+                                    title="Switch between PC and Mobile touch controls"
+                                    style="min-height:36px;padding:4px 10px;font-size:13px;"
+                                    on:click=move |_| {
+                                        let next = match session.device_mode.get_untracked() {
+                                            Some(ControlDeviceMode::Mobile) => ControlDeviceMode::Pc,
+                                            _ => ControlDeviceMode::Mobile,
+                                        };
+                                        session.device_mode.set(Some(next));
+                                    }
+                                >
+                                    {label}
+                                </button>
                             }
                         })
                     }}

@@ -4,7 +4,7 @@ pub mod session;
 
 pub use session::{
     outbox_storage_key, snapshot_storage_key, ActivePopup, CaptionPulse, ClientSettings,
-    PopupSource, SyncStatus, VisibleToast, WorldSessionStore,
+    ControlDeviceMode, PopupSource, SyncStatus, VisibleToast, WorldSessionStore,
 };
 
 use crate::net::ApiClient;

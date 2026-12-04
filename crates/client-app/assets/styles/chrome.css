@@ -906,3 +906,201 @@ html[data-motion="off"] .mc-trophy-bounce,
 html[data-motion="off"] .mc-progress__fill::after {
   animation: none !important;
 }
+
+
+/* ---------- Pre-Join Device Picker & Mobile Touch Controls ---------- */
+.mc-device-modal {
+  width: min(560px, 94vw);
+  padding: 22px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mc-device-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.mc-device-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 156px;
+  padding: 16px 12px;
+}
+
+.mc-nearby-bar {
+  position: fixed;
+  right: 16px;
+  bottom: 108px;
+  z-index: 45;
+  max-width: 340px;
+}
+
+.mc-touch-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 46;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.mc-touch-dpad {
+  position: fixed;
+  left: 14px;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  grid-template-columns: repeat(3, 52px);
+  grid-template-rows: repeat(2, 52px);
+  gap: 6px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.mc-touch-btn {
+  min-width: 52px;
+  min-height: 52px;
+  padding: 0;
+  font-size: 20px;
+  opacity: 0.86;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mc-touch-btn:active {
+  opacity: 1;
+  transform: scale(0.95);
+}
+
+.mc-touch-actions {
+  position: fixed;
+  right: 14px;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.mc-touch-action-btn {
+  min-width: 144px;
+  min-height: 50px;
+  font-size: 14px;
+  opacity: 0.92;
+  touch-action: none;
+}
+
+.mc-touch-action-sub {
+  min-width: 68px;
+  min-height: 46px;
+  padding: 6px 8px;
+  font-size: 13px;
+  opacity: 0.88;
+  touch-action: none;
+}
+
+@media (max-width: 768px) {
+  .mc-device-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .mc-device-card {
+    min-height: 112px;
+    padding: 12px;
+  }
+
+  .mc-topbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .mc-hud__tl {
+    top: 8px;
+    left: 8px;
+    max-width: 168px;
+    gap: 6px;
+  }
+
+  .mc-minimap-frame canvas {
+    width: 96px !important;
+    height: 68px !important;
+  }
+
+  .mc-hud__tr {
+    top: 8px;
+    right: 8px;
+  }
+
+  .mc-hud__tr-bar {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .mc-hud__bc {
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    max-width: 98vw;
+  }
+
+  .mc-hotbar {
+    gap: 2px;
+    padding: 3px;
+  }
+
+  .mc-hotbar-slot {
+    width: 34px;
+    height: 34px;
+  }
+
+  .mc-nearby-bar {
+    right: 8px;
+    top: 64px;
+    bottom: auto;
+    max-width: min(260px, 78vw);
+  }
+
+  .mc-fp-hand-left {
+    display: none;
+  }
+
+  .mc-touch-dpad {
+    left: 10px;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    grid-template-columns: repeat(3, 46px);
+    grid-template-rows: repeat(2, 46px);
+    gap: 4px;
+  }
+
+  .mc-touch-btn {
+    min-width: 46px;
+    min-height: 46px;
+    font-size: 18px;
+  }
+
+  .mc-touch-actions {
+    right: 10px;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .mc-touch-action-btn {
+    min-width: 132px;
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  .mc-touch-action-sub {
+    min-width: 62px;
+    min-height: 42px;
+    font-size: 12px;
+  }
+}

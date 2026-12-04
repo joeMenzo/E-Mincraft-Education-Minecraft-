@@ -13,7 +13,9 @@ use crate::gameplay::{
 use crate::net::ManifestFetchResult;
 #[cfg(target_arch = "wasm32")]
 use crate::state::SyncStatus;
-use crate::state::{read_storage, snapshot_storage_key, AuthStore, ThemeStore, WorldSessionStore};
+use crate::state::{
+    read_storage, snapshot_storage_key, AuthStore, ControlDeviceMode, ThemeStore, WorldSessionStore,
+};
 use crate::ui::advancements::AdvancementTreeModal;
 use crate::ui::codex::CodexModal;
 use crate::ui::guardian::GuardianModal;
@@ -93,6 +95,8 @@ pub fn WorldPage() -> impl IntoView {
     let last_modal_open = StoredValue::new_local(false);
     let loaded_regions = StoredValue::new_local(HashSet::<String>::new());
     let world_ready = RwSignal::new(false);
+    let touch_look = StoredValue::new_local(None::<(i32, f64, f64)>);
+    let likely_mobile = detect_likely_mobile();
 
     // 1. Hydrate from local snapshot immediately + fetch live manifest, progress, advancements, regions (with chunks)
     {
@@ -1129,12 +1133,76 @@ pub fn WorldPage() -> impl IntoView {
                 node_ref=canvas_ref
                 data-testid="world-canvas"
                 aria-label="E-Minecraft playable world canvas"
-                style="width:100%;height:100%;display:block;cursor:crosshair;"
+                style="width:100%;height:100%;display:block;cursor:crosshair;touch-action:none;"
                 on:contextmenu=move |ev: web_sys::MouseEvent| {
                     ev.prevent_default();
                 }
+                on:touchstart=move |ev: web_sys::TouchEvent| {
+                    if session.any_modal_open()
+                        || session.device_mode.get_untracked() != Some(ControlDeviceMode::Mobile)
+                    {
+                        return;
+                    }
+                    ev.prevent_default();
+                    let changed = ev.changed_touches();
+                    if let Some(t) = changed.get(0) {
+                        touch_look.set_value(Some((
+                            t.identifier(),
+                            f64::from(t.client_x()),
+                            f64::from(t.client_y()),
+                        )));
+                    }
+                }
+                on:touchmove=move |ev: web_sys::TouchEvent| {
+                    if session.any_modal_open()
+                        || session.device_mode.get_untracked() != Some(ControlDeviceMode::Mobile)
+                    {
+                        return;
+                    }
+                    ev.prevent_default();
+                    let Some((active_id, last_x, last_y)) = touch_look.get_value() else {
+                        return;
+                    };
+                    let touches = ev.touches();
+                    for i in 0..touches.length() {
+                        if let Some(t) = touches.get(i) {
+                            if t.identifier() == active_id {
+                                let nx = f64::from(t.client_x());
+                                let ny = f64::from(t.client_y());
+                                let dx = (nx - last_x) as f32;
+                                let dy = (ny - last_y) as f32;
+                                touch_look.set_value(Some((active_id, nx, ny)));
+                                sim_sv.update_value(|sim_opt| {
+                                    if let Some(sim) = sim_opt.as_mut() {
+                                        sim.input.look_delta.x += dx * 2.4;
+                                        sim.input.look_delta.y += dy * 2.4;
+                                    }
+                                });
+                                break;
+                            }
+                        }
+                    }
+                }
+                on:touchend=move |ev: web_sys::TouchEvent| {
+                    if let Some((active_id, _, _)) = touch_look.get_value() {
+                        let changed = ev.changed_touches();
+                        for i in 0..changed.length() {
+                            if let Some(t) = changed.get(i) {
+                                if t.identifier() == active_id {
+                                    touch_look.set_value(None);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                on:touchcancel=move |_| {
+                    touch_look.set_value(None);
+                }
                 on:mousedown=move |ev: web_sys::MouseEvent| {
-                    if session.any_modal_open() {
+                    if session.any_modal_open()
+                        || session.device_mode.get_untracked() == Some(ControlDeviceMode::Mobile)
+                    {
                         return;
                     }
                     // Right-click (button 2): works reliably BOTH inside and outside Pointer Lock!
@@ -1182,6 +1250,79 @@ pub fn WorldPage() -> impl IntoView {
                     }
                 }
             />
+
+            // Pre-Join Device Picker Modal: asks PC or Mobile before entering gameplay
+            {move || {
+                let show_picker = !loading.get()
+                    && load_error.get().is_none()
+                    && session.device_mode.get().is_none();
+                show_picker.then(|| view! {
+                    <div
+                        class="mc-scrim"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Choose your device controls"
+                        data-testid="device-mode-modal"
+                    >
+                        <div class="mc-panel--dark mc-device-modal">
+                            <div class="mc-px" style="color:var(--gold);font-size:20px;text-align:center;">
+                                "CHOOSE YOUR CONTROLS"
+                            </div>
+                            <p style="margin:0;color:var(--text-muted);text-align:center;font-size:15px;">
+                                "Are you playing on Mobile or PC? You can switch anytime from the top bar."
+                            </p>
+                            <div class="mc-device-grid">
+                                <button
+                                    type="button"
+                                    class="mc-btn mc-device-card"
+                                    data-testid="choose-device-pc"
+                                    on:click=move |_| {
+                                        session.device_mode.set(Some(ControlDeviceMode::Pc));
+                                        show_quick_bar.set(true);
+                                        play_global_sound(&SoundCue::UiClick);
+                                    }
+                                >
+                                    <span style="font-size:32px;line-height:1;">"🖥️"</span>
+                                    <span class="mc-px" style="font-size:16px;color:var(--text-primary);">
+                                        "PC / DESKTOP"
+                                    </span>
+                                    <span style="font-size:13px;color:var(--text-muted);white-space:normal;text-align:center;">
+                                        "WASD + Mouse Look · Left-click Mine · Right-click Place"
+                                    </span>
+                                    {(!likely_mobile).then(|| view! {
+                                        <span class="mc-chip mc-chip--xp" style="margin-top:4px;font-size:11px;">
+                                            "DETECTED"
+                                        </span>
+                                    })}
+                                </button>
+                                <button
+                                    type="button"
+                                    class="mc-btn mc-btn--xp mc-device-card"
+                                    data-testid="choose-device-mobile"
+                                    on:click=move |_| {
+                                        session.device_mode.set(Some(ControlDeviceMode::Mobile));
+                                        show_quick_bar.set(false);
+                                        play_global_sound(&SoundCue::UiClick);
+                                    }
+                                >
+                                    <span style="font-size:32px;line-height:1;">"📱"</span>
+                                    <span class="mc-px" style="font-size:16px;color:#fff;">
+                                        "MOBILE / TOUCH"
+                                    </span>
+                                    <span style="font-size:13px;color:rgba(255,255,255,0.92);white-space:normal;text-align:center;">
+                                        "On-Screen D-Pad + Jump · Drag to Look · Tap Mine & Use"
+                                    </span>
+                                    {likely_mobile.then(|| view! {
+                                        <span class="mc-chip mc-chip--gold" style="margin-top:4px;font-size:11px;">
+                                            "DETECTED"
+                                        </span>
+                                    })}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                })
+            }}
 
             // Loading overlay
             {move || {
@@ -1250,7 +1391,7 @@ pub fn WorldPage() -> impl IntoView {
             <aside
                 aria-label="Nearby interactive blocks and stations"
                 data-testid="nearby-actions-bar"
-                style="position:fixed;right:16px;bottom:108px;z-index:45;max-width:340px;"
+                class="mc-nearby-bar"
             >
                 <div class="mc-panel--dark" style="padding:8px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
@@ -1307,38 +1448,109 @@ pub fn WorldPage() -> impl IntoView {
                 </div>
             </aside>
 
-            // P1 Touch Controls Overlay (`#[cfg(feature = "p1-touch")]`)
-            {#[cfg(feature = "p1-touch")]
-            {
-                view! {
-                    <div
-                        data-testid="p1-touch-controls"
-                        style="position:fixed;left:16px;bottom:112px;z-index:22;display:grid;grid-template-columns:repeat(3,44px);gap:4px;"
-                    >
-                        <span />
-                        <button type="button" class="mc-btn" style="min-height:44px;padding:0;"
-                            on:pointerdown=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.forward = true; })
-                            on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.forward = false; })
-                        >"↑"</button>
-                        <span />
-                        <button type="button" class="mc-btn" style="min-height:44px;padding:0;"
-                            on:pointerdown=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.left = true; })
-                            on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.left = false; })
-                        >"←"</button>
-                        <button type="button" class="mc-btn" style="min-height:44px;padding:0;"
-                            on:pointerdown=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.backward = true; })
-                            on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.backward = false; })
-                        >"↓"</button>
-                        <button type="button" class="mc-btn" style="min-height:44px;padding:0;"
-                            on:pointerdown=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.right = true; })
-                            on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.right = false; })
-                        >"→"</button>
-                        <button type="button" class="mc-btn mc-btn--xp" style="grid-column:span 3;min-height:40px;"
-                            on:pointerdown=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.attack_held = true; })
-                            on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.attack_held = false; })
-                        >"Mine Block"</button>
+            // Mobile Touch Controls Overlay (active whenever Mobile mode is selected and no modal is open)
+            {move || {
+                let show_touch = session.device_mode.get() == Some(ControlDeviceMode::Mobile)
+                    && !session.any_modal_open();
+                show_touch.then(|| view! {
+                    <div class="mc-touch-overlay" data-testid="mobile-touch-controls">
+                        // Left-side Minecraft Pocket-style D-Pad
+                        <div class="mc-touch-dpad" aria-label="Movement controls">
+                            <span />
+                            <button
+                                type="button"
+                                class="mc-btn mc-touch-btn"
+                                aria-label="Move Forward"
+                                on:pointerdown=move |ev: web_sys::PointerEvent| {
+                                    ev.prevent_default();
+                                    sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.forward = true; });
+                                }
+                                on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.forward = false; })
+                                on:pointercancel=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.forward = false; })
+                                on:pointerleave=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.forward = false; })
+                            >"▲"</button>
+                            <span />
+                            <button
+                                type="button"
+                                class="mc-btn mc-touch-btn"
+                                aria-label="Move Left"
+                                on:pointerdown=move |ev: web_sys::PointerEvent| {
+                                    ev.prevent_default();
+                                    sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.left = true; });
+                                }
+                                on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.left = false; })
+                                on:pointercancel=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.left = false; })
+                                on:pointerleave=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.left = false; })
+                            >"◀"</button>
+                            <button
+                                type="button"
+                                class="mc-btn mc-touch-btn"
+                                aria-label="Move Backward"
+                                on:pointerdown=move |ev: web_sys::PointerEvent| {
+                                    ev.prevent_default();
+                                    sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.backward = true; });
+                                }
+                                on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.backward = false; })
+                                on:pointercancel=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.backward = false; })
+                                on:pointerleave=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.backward = false; })
+                            >"▼"</button>
+                            <button
+                                type="button"
+                                class="mc-btn mc-touch-btn"
+                                aria-label="Move Right"
+                                on:pointerdown=move |ev: web_sys::PointerEvent| {
+                                    ev.prevent_default();
+                                    sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.right = true; });
+                                }
+                                on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.right = false; })
+                                on:pointercancel=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.right = false; })
+                                on:pointerleave=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.right = false; })
+                            >"▶"</button>
+                        </div>
+
+                        // Right-side Action Cluster: Mine, Jump, Use/Place
+                        <div class="mc-touch-actions" aria-label="Action controls">
+                            <button
+                                type="button"
+                                class="mc-btn mc-btn--xp mc-touch-action-btn"
+                                data-testid="touch-mine-btn"
+                                aria-label="Hold to mine block"
+                                on:pointerdown=move |ev: web_sys::PointerEvent| {
+                                    ev.prevent_default();
+                                    sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.attack_held = true; });
+                                }
+                                on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.attack_held = false; })
+                                on:pointercancel=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.attack_held = false; })
+                                on:pointerleave=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.attack_held = false; })
+                            >"⛏️ MINE"</button>
+                            <div style="display:flex;gap:8px;">
+                                <button
+                                    type="button"
+                                    class="mc-btn mc-touch-action-sub"
+                                    data-testid="touch-jump-btn"
+                                    aria-label="Jump"
+                                    on:pointerdown=move |ev: web_sys::PointerEvent| {
+                                        ev.prevent_default();
+                                        sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.jump = true; });
+                                    }
+                                    on:pointerup=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.jump = false; })
+                                    on:pointercancel=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.jump = false; })
+                                    on:pointerleave=move |_| sim_sv.update_value(|o| if let Some(s) = o.as_mut() { s.input.jump = false; })
+                                >"⬆ JUMP"</button>
+                                <button
+                                    type="button"
+                                    class="mc-btn mc-touch-action-sub"
+                                    data-testid="touch-use-btn"
+                                    aria-label="Use or Place Block"
+                                    on:pointerdown=move |ev: web_sys::PointerEvent| {
+                                        ev.prevent_default();
+                                        handle_interact_or_place(session, auth, sim_sv, renderer_sv);
+                                    }
+                                >"✋ USE"</button>
+                            </div>
+                        </div>
                     </div>
-                }
+                })
             }}
 
             // All World Modals
@@ -1913,4 +2125,29 @@ fn handle_interact_or_place(
             });
         }
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn detect_likely_mobile() -> bool {
+    let Some(win) = web_sys::window() else {
+        return false;
+    };
+    let narrow = win
+        .inner_width()
+        .ok()
+        .and_then(|v| v.as_f64())
+        .map(|w| w <= 900.0)
+        .unwrap_or(false);
+    let coarse = win
+        .match_media("(pointer: coarse)")
+        .ok()
+        .flatten()
+        .map(|mql| mql.matches())
+        .unwrap_or(false);
+    narrow || coarse
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn detect_likely_mobile() -> bool {
+    false
 }
