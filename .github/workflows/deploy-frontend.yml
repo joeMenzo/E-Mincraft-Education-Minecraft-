@@ -107,13 +107,14 @@ jobs:
         run: |
           set -euo pipefail
           TARGET_URL="$DEPLOY_URL"
-          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "$TARGET_URL/")
-          if [ "$STATUS" = "401" ] && [ "${IS_PROD:-false}" = "true" ]; then
-            echo "Deployment URL requires Vercel Auth (Standard Protection); verifying public production alias https://e-minecraft.vercel.app"
+          if [ "${IS_PROD:-false}" = "true" ]; then
             TARGET_URL="https://e-minecraft.vercel.app"
-          elif [ "$STATUS" = "401" ]; then
-            echo "::warning::Preview URL is protected by Vercel Deployment Protection (HTTP 401); skipping unauthenticated smoke check."
-            exit 0
+          else
+            STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "$TARGET_URL/")
+            if [ "$STATUS" = "401" ] || [ "$STATUS" = "302" ]; then
+              echo "::warning::Preview URL is protected by Vercel Deployment Protection (HTTP $STATUS); skipping unauthenticated smoke check."
+              exit 0
+            fi
           fi
           curl -fsS -o /dev/null -w "GET / -> %{http_code}\n" "$TARGET_URL/"
           curl -fsS -o /dev/null -w "GET /library -> %{http_code}\n" "$TARGET_URL/library"
