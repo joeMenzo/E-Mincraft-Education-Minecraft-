@@ -88,6 +88,10 @@ pub async fn stream_authenticated_sse<F>(
 where
     F: FnMut(SseFrame),
 {
+    if crate::net::local_backend::is_local_wasm_mode() {
+        return crate::net::local_backend::stream_build_events(url, on_frame).await;
+    }
+
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
 

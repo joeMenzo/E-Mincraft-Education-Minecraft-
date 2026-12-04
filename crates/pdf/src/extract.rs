@@ -217,6 +217,7 @@ fn extract_literal_strings_from_page(doc: &lopdf::Document, page_id: lopdf::Obje
 
 /// Runs system `pdftotext -enc UTF-8 - -` in memory (piping PDF bytes via stdin) to cleanly
 /// extract Arabic, RTL, and custom CID/Identity-H fonts that `lopdf` cannot decode directly.
+#[cfg(not(target_arch = "wasm32"))]
 fn extract_pages_with_pdftotext(pdf_bytes: &[u8], expected_pages: usize) -> Option<Vec<String>> {
     use std::io::Write;
     use std::process::{Command, Stdio};
@@ -246,4 +247,9 @@ fn extract_pages_with_pdftotext(pdf_bytes: &[u8], expected_pages: usize) -> Opti
     }
     split.truncate(expected_pages);
     Some(split)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn extract_pages_with_pdftotext(_pdf_bytes: &[u8], _expected_pages: usize) -> Option<Vec<String>> {
+    None
 }

@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod idb;
+pub mod local_backend;
 pub mod sse;
 
 pub use api::{ApiClient, ApiError, ManifestFetchResult, UploadOutcome};

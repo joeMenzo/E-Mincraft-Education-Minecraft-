@@ -56,7 +56,7 @@ zeroize = { version = "1.8", features = ["derive"] }
 aes-gcm = "0.10"
 argon2 = "0.5"
 jsonwebtoken = "9.3"
-lopdf = "0.34"
+lopdf = { version = "0.34", default-features = false, features = ["chrono_time", "nom_parser"] }
 whatlang = "0.16"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 proptest = "1.5"

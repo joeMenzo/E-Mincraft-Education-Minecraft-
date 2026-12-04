@@ -104,6 +104,7 @@ pub fn WorldPage() -> impl IntoView {
                 }
             }
 
+            auth.load_runtime_config().await;
             let api = auth.api_client();
             let manifest = match api.get_manifest(&wid, None).await {
                 Ok(ManifestFetchResult::Fresh { manifest, .. }) => *manifest,
@@ -403,6 +404,7 @@ pub fn WorldPage() -> impl IntoView {
                         let m_c = m.clone();
                         let p_c = prog_snap.clone();
                         spawn_local(async move {
+                            auth.load_runtime_config().await;
                             let api = auth.api_client();
                             if let Ok(reg) = api.get_region(&wid_c, &rid).await {
                                 let new_kus = reg.kus.clone();
@@ -918,6 +920,7 @@ pub fn WorldPage() -> impl IntoView {
                             if hidden {
                                 let pos_yp = snapshot_pos_yp(sim_sv);
                                 spawn_local(async move {
+                                    auth.load_runtime_config().await;
                                     let api = auth.api_client();
                                     session
                                         .flush_sync(&api, pos_yp.map(|x| x.0), pos_yp.map(|x| x.1))
@@ -932,6 +935,7 @@ pub fn WorldPage() -> impl IntoView {
                 list.push(gloo_events::EventListener::new(&win, "online", move |_| {
                     let pos_yp = snapshot_pos_yp(sim_sv);
                     spawn_local(async move {
+                        auth.load_runtime_config().await;
                         let api = auth.api_client();
                         session
                             .flush_sync(&api, pos_yp.map(|x| x.0), pos_yp.map(|x| x.1))
@@ -955,6 +959,7 @@ pub fn WorldPage() -> impl IntoView {
             move || {
                 let pos_yp = snapshot_pos_yp(sim_sv);
                 spawn_local(async move {
+                    auth.load_runtime_config().await;
                     let api = auth.api_client();
                     session
                         .flush_sync(&api, pos_yp.map(|x| x.0), pos_yp.map(|x| x.1))
@@ -1341,7 +1346,8 @@ pub fn WorldPage() -> impl IntoView {
                 on_closed=Callback::new(move |_| {
                     let pos_yp = snapshot_pos_yp(sim_sv);
                     spawn_local(async move {
-                        let api = auth.api_client();
+                        auth.load_runtime_config().await;
+            let api = auth.api_client();
                         session
                             .flush_sync(&api, pos_yp.map(|x| x.0), pos_yp.map(|x| x.1))
                             .await;
@@ -1385,7 +1391,8 @@ pub fn WorldPage() -> impl IntoView {
                     let prog_snap = session.progress.get_untracked();
                     let region_ids: Vec<String> = m.regions.iter().map(|r| r.id.clone()).collect();
                     spawn_local(async move {
-                        let api = auth.api_client();
+                        auth.load_runtime_config().await;
+            let api = auth.api_client();
                         // Clear existing chunks & stream fresh themed terrain (e.g. Floating Islands!)
                         sim_sv.update_value(|sim_opt| {
                             if let Some(sim) = sim_opt.as_mut() {
@@ -1898,6 +1905,7 @@ fn handle_interact_or_place(
         });
         if let Some(pos_yp) = placed_pos_yp {
             spawn_local(async move {
+                auth.load_runtime_config().await;
                 let api = auth.api_client();
                 session
                     .flush_sync(&api, Some(pos_yp.0), Some(pos_yp.1))

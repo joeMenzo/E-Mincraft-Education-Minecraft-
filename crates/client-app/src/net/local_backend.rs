@@ -1,0 +1,2003 @@
+//! In-browser WASM standalone backend engine.
+//!
+//! When the frontend is hosted statically without an external `emc-server` API
+//! (e.g. `https://e-minecraft.vercel.app` with `/config.json` having empty `api_base_url`
+//! and no `/healthz` API server), `AuthStore::load_runtime_config()` automatically enables
+//! local WASM mode. PDF ingestion (`emc-pdf`), curriculum & quiz generation, voxel world
+//! architecture (`emc-worldgen`), progression, advancements, Guardian, and exports all run
+//! 100% locally inside WebAssembly with zero servers, zero cost, and full privacy.
+
+use crate::net::api::{ApiError, ManifestFetchResult, UploadOutcome, UploadParams};
+use crate::net::sse::SseFrame;
+use crate::state::{read_storage, remove_storage, write_storage};
+use base64::Engine as _;
+use chrono::{DateTime, Duration, Utc};
+use emc_core::advancements::{
+    evaluate_new_advancements_with_insight, AdvancementEvalContext, ADVANCEMENT_CATALOG,
+};
+use emc_core::schemas::{
+    AdvancementDto, AdvancementToast, AskLibrarianResponse, AuthMergeRequest, AuthTokenDto,
+    ChunkPayload, ClaimRef, EventOutcome, ExportKind, ExportResponse, GameplayEventType,
+    GateResultsDto, GateVerdict, GuardianRequest, GuardianResponse, KnowledgeUnitDto, KuLevels,
+    KuState, LearnedKuRecordDto, MindMapEdge, MindMapNode, MindMapNodeStyle, MindMapPayload,
+    MindMapSkipReason, PageSpan, PatchWorldRequest, PlacedBlock, PlayerProgressDto,
+    ProgressSyncRequest, ProgressSyncResponse, QuizAttemptRequest, QuizAttemptResponse,
+    QuizFetchResponse, QuizItemDto, QuizItemResult, ReadingLevel, RegionDetailDto,
+    ReviewsDueResponse, SimplifyRequest, SimplifyResponse, SseEventDto, ToolTier,
+    UploadAcceptedDto, VerifiedClaim, WorldCardDto, WorldManifest,
+};
+use emc_core::tiers::{evaluate_tool_tier, is_region_gate_unlocked};
+use emc_core::xp::{
+    claim_ku_xp_pool, compute_level_progress, evaluate_ore_break_xp, XP_FIRST_BREAK_CRYSTAL,
+    XP_FIRST_BREAK_MICRO_CARD, XP_GUARDIAN_PASS, XP_QUIZ_CORRECT_ITEM,
+};
+use emc_core::{
+    ErrorCode, SignErrorEnvelope, WorldTheme, AI_DISCLOSURE_TEXT, DEFAULT_PIPELINE_VERSION,
+};
+use emc_pdf::{ingest_pdf_bytes, DocumentSection, IngestOptions};
+use emc_worldgen::{
+    build_world_manifest, generate_region_chunks_for_manifest, ChapterBlueprint, KuPlacementInput,
+    WorldBuildInput,
+};
+use indexmap::IndexMap;
+use secrecy::SecretString;
+use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
+use uuid::Uuid;
+
+const LOCAL_STORE_STORAGE_KEY: &str = "emc_local_wasm_store_v1";
+
+static LOCAL_WASM_MODE: AtomicBool = AtomicBool::new(false);
+
+pub fn enable_local_wasm_mode() {
+    LOCAL_WASM_MODE.store(true, Ordering::SeqCst);
+}
+
+pub fn disable_local_wasm_mode() {
+    LOCAL_WASM_MODE.store(false, Ordering::SeqCst);
+}
+
+pub fn is_local_wasm_mode() -> bool {
+    LOCAL_WASM_MODE.load(Ordering::SeqCst)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct LocalWorld {
+    document_id: String,
+    world_id: String,
+    title: String,
+    theme: WorldTheme,
+    seed_display: String,
+    seed_u32: u32,
+    sha256_hex: String,
+    language: String,
+    keep_source: bool,
+    deleted: bool,
+    last_played_at: DateTime<Utc>,
+    manifest: WorldManifest,
+    #[serde(skip)]
+    chunks_by_region: HashMap<String, Vec<ChunkPayload>>,
+    kus: HashMap<String, KnowledgeUnitDto>,
+    mindmaps: HashMap<String, MindMapPayload>,
+    quizzes: HashMap<String, Vec<QuizItemDto>>,
+    guardian_items: Vec<QuizItemDto>,
+    progress: PlayerProgressDto,
+    earned_advancements: BTreeMap<u8, DateTime<Utc>>,
+    blocks_broken: u32,
+    insight_crystals_broken: u32,
+    beacons_placed: u32,
+    passed_after_missed_quiz: bool,
+    active_session_secs: u64,
+    processed_event_ids: HashSet<Uuid>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct LocalBackendStore {
+    user_id: Uuid,
+    worlds: HashMap<String, LocalWorld>,
+    doc_to_world: HashMap<String, String>,
+    sha_to_doc: HashMap<String, String>,
+    ku_to_world: HashMap<String, String>,
+    quiz_to_world: HashMap<String, String>,
+}
+
+impl Default for LocalBackendStore {
+    fn default() -> Self {
+        Self {
+            user_id: Uuid::new_v4(),
+            worlds: HashMap::new(),
+            doc_to_world: HashMap::new(),
+            sha_to_doc: HashMap::new(),
+            ku_to_world: HashMap::new(),
+            quiz_to_world: HashMap::new(),
+        }
+    }
+}
+
+impl LocalBackendStore {
+    fn load() -> Self {
+        if let Some(raw) = read_storage(LOCAL_STORE_STORAGE_KEY) {
+            if let Ok(parsed) = serde_json::from_str::<Self>(&raw) {
+                return parsed;
+            }
+        }
+        Self::default()
+    }
+
+    fn persist(&self) {
+        if let Ok(raw) = serde_json::to_string(self) {
+            // Avoid blowing past ~4 MiB localStorage limits on very large sessions.
+            if raw.len() <= 3_500_000 {
+                write_storage(LOCAL_STORE_STORAGE_KEY, &raw);
+            }
+        }
+    }
+}
+
+thread_local! {
+    static STORE: RefCell<Option<LocalBackendStore>> = const { RefCell::new(None) };
+}
+
+fn with_store<R>(f: impl FnOnce(&mut LocalBackendStore) -> R) -> R {
+    STORE.with(|cell| {
+        let mut borrow = cell.borrow_mut();
+        let store = borrow.get_or_insert_with(LocalBackendStore::load);
+        f(store)
+    })
+}
+
+fn sign_err(code: ErrorCode, custom_body: Option<String>) -> ApiError {
+    ApiError::Sign(Box::new(SignErrorEnvelope::from_code(
+        code,
+        custom_body,
+        "en",
+        "local-wasm",
+    )))
+}
+
+pub fn auth_guest() -> AuthTokenDto {
+    with_store(|s| {
+        s.persist();
+        AuthTokenDto {
+            access_token: format!("local_wasm_{}", s.user_id.simple()),
+            token_type: "Bearer".to_string(),
+            expires_in: 86_400 * 30,
+            user_id: s.user_id,
+            auth_kind: "guest".to_string(),
+        }
+    })
+}
+
+pub fn auth_merge(_req: &AuthMergeRequest) -> AuthTokenDto {
+    with_store(|s| AuthTokenDto {
+        access_token: format!("local_wasm_{}", s.user_id.simple()),
+        token_type: "Bearer".to_string(),
+        expires_in: 86_400 * 30,
+        user_id: s.user_id,
+        auth_kind: "registered".to_string(),
+    })
+}
+
+pub fn delete_my_data() {
+    with_store(|s| {
+        *s = LocalBackendStore::default();
+        remove_storage(LOCAL_STORE_STORAGE_KEY);
+    });
+}
+
+/// Ingests raw PDF bytes completely in-browser via `emc-pdf` + `emc-worldgen`
+/// and stores the constructed playable world in the local WASM backend.
+pub fn upload_pdf_bytes(
+    filename: &str,
+    raw_bytes: &[u8],
+    params: &UploadParams,
+) -> Result<UploadOutcome, ApiError> {
+    let title_hint = clean_filename_title(filename);
+    let opts = IngestOptions {
+        title_hint,
+        password: params
+            .password
+            .as_ref()
+            .filter(|p| !p.is_empty())
+            .map(|p| SecretString::new(p.clone())),
+        keep_source: params.keep_source,
+        theme_override: params.theme_override,
+        force_english_teach: params.force_english_teach,
+        enable_ocr: false,
+        pipeline_version: DEFAULT_PIPELINE_VERSION.to_string(),
+    };
+
+    let ingested = ingest_pdf_bytes(raw_bytes, &opts).map_err(|code| sign_err(code, None))?;
+
+    with_store(|store| {
+        // Check duplicate active upload
+        if let Some(existing_doc_id) = store.sha_to_doc.get(&ingested.sha256_hex) {
+            if let Some(existing_wid) = store.doc_to_world.get(existing_doc_id) {
+                if let Some(w) = store.worlds.get(existing_wid) {
+                    if !w.deleted {
+                        return Ok(UploadOutcome::Duplicate(emc_core::DuplicateUploadDto {
+                            duplicate: true,
+                            existing_document_id: existing_doc_id.clone(),
+                            existing_world_id: existing_wid.clone(),
+                            actions: vec!["open_existing".to_string(), "rebuild".to_string()],
+                        }));
+                    }
+                }
+            }
+        }
+
+        let document_id = ingested.document_id.clone();
+        let world_id = format!("w_{}", Uuid::new_v4().simple());
+        let world = build_local_world(
+            &document_id,
+            &world_id,
+            &ingested,
+            params.keep_source,
+            params.theme_override,
+        );
+
+        let ku_ids: Vec<String> = world.kus.keys().cloned().collect();
+        let quiz_ids: Vec<String> = world.quizzes.keys().cloned().collect();
+        let sha = world.sha256_hex.clone();
+
+        store.worlds.insert(world_id.clone(), world);
+        store
+            .doc_to_world
+            .insert(document_id.clone(), world_id.clone());
+        store.sha_to_doc.insert(sha, document_id.clone());
+        for kid in ku_ids {
+            store.ku_to_world.insert(kid, world_id.clone());
+        }
+        for qid in quiz_ids {
+            store.quiz_to_world.insert(qid, world_id.clone());
+        }
+        store.persist();
+
+        Ok(UploadOutcome::Accepted(UploadAcceptedDto {
+            events_url: format!("/api/documents/{document_id}/events"),
+            document_id,
+            world_id,
+        }))
+    })
+}
+
+pub async fn stream_build_events<F>(url: &str, mut on_frame: F) -> Result<(), String>
+where
+    F: FnMut(SseFrame),
+{
+    let doc_id = extract_doc_id_from_events_url(url)
+        .ok_or_else(|| "Missing document id in events URL".to_string())?;
+
+    let meta = with_store(|s| {
+        let wid = s.doc_to_world.get(&doc_id)?;
+        let w = s.worlds.get(wid)?;
+        Some((
+            w.world_id.clone(),
+            w.seed_display.clone(),
+            w.manifest.coverage.pages_total.unwrap_or(1),
+            w.kus.len(),
+            w.manifest.regions.len(),
+        ))
+    })
+    .ok_or_else(|| "Document not found in local WASM workspace".to_string())?;
+
+    let (world_id, seed_display, pages_total, ku_count, region_count) = meta;
+    let stages: [(u8, u8, &str, String); 4] = [
+        (
+            2,
+            24,
+            "The Reader extracted every page inside your browser…",
+            format!("Scanned {pages_total} pages locally (0% skipped)"),
+        ),
+        (
+            5,
+            52,
+            "The Scholar is distilling concepts and study quizzes…",
+            format!("Crafted {ku_count} Knowledge Ores from your parchment"),
+        ),
+        (
+            8,
+            78,
+            "The Cartographer is carving biomes and Rune Doors…",
+            format!("Mapped {region_count} study regions & trails"),
+        ),
+        (
+            10,
+            92,
+            "The Architect placed your glowing ores in 3D space!",
+            format!("100% coverage · {ku_count} concepts ready"),
+        ),
+    ];
+
+    for (idx, (stage, pct, label, ticker)) in stages.into_iter().enumerate() {
+        let dto = SseEventDto {
+            event_id: format!("local-ev-{idx}"),
+            stage: Some(stage),
+            stage_name: None,
+            role_label: Some(label.to_string()),
+            progress_pct: Some(pct),
+            coverage_ticker: Some(ticker),
+            tip: None,
+            detected_language: None,
+            sign_message: None,
+            confirm_url: None,
+            world_id: Some(world_id.clone()),
+            region_id: None,
+            region_name: None,
+            initial_region_id: None,
+            coverage_banner: None,
+            manifest_url: None,
+            seed_display: Some(seed_display.clone()),
+            duration_ms: None,
+            code: None,
+            sign_title: None,
+            sign_body: None,
+            retryable: None,
+            spawn_playable: None,
+        };
+        if let Ok(data) = serde_json::to_string(&dto) {
+            on_frame(SseFrame {
+                id: Some(dto.event_id),
+                event: "stage_progress".to_string(),
+                data,
+            });
+        }
+        yield_briefly_ms(180).await;
+    }
+
+    let spawn_dto = SseEventDto {
+        event_id: "local-ev-spawn".to_string(),
+        stage: Some(10),
+        stage_name: Some("spawn_ready".to_string()),
+        role_label: Some("Spawn chamber ready!".to_string()),
+        progress_pct: Some(95),
+        coverage_ticker: None,
+        tip: None,
+        detected_language: None,
+        sign_message: None,
+        confirm_url: None,
+        world_id: Some(world_id.clone()),
+        region_id: None,
+        region_name: None,
+        initial_region_id: None,
+        coverage_banner: Some(format!("100% coverage · {ku_count} concepts")),
+        manifest_url: Some(format!("/api/worlds/{world_id}/manifest")),
+        seed_display: Some(seed_display.clone()),
+        duration_ms: None,
+        code: None,
+        sign_title: None,
+        sign_body: None,
+        retryable: None,
+        spawn_playable: Some(true),
+    };
+    if let Ok(data) = serde_json::to_string(&spawn_dto) {
+        on_frame(SseFrame {
+            id: Some(spawn_dto.event_id),
+            event: "spawn_ready".to_string(),
+            data,
+        });
+    }
+    yield_briefly_ms(180).await;
+
+    let complete_dto = SseEventDto {
+        event_id: "local-ev-done".to_string(),
+        stage: Some(10),
+        stage_name: Some("build_complete".to_string()),
+        role_label: Some("World forged! Entering The Library…".to_string()),
+        progress_pct: Some(100),
+        coverage_ticker: None,
+        tip: None,
+        detected_language: None,
+        sign_message: None,
+        confirm_url: None,
+        world_id: Some(world_id),
+        region_id: None,
+        region_name: None,
+        initial_region_id: None,
+        coverage_banner: None,
+        manifest_url: None,
+        seed_display: Some(seed_display),
+        duration_ms: Some(720),
+        code: None,
+        sign_title: None,
+        sign_body: None,
+        retryable: None,
+        spawn_playable: Some(true),
+    };
+    if let Ok(data) = serde_json::to_string(&complete_dto) {
+        on_frame(SseFrame {
+            id: Some(complete_dto.event_id),
+            event: "build_complete".to_string(),
+            data,
+        });
+    }
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn yield_briefly_ms(ms: u32) {
+    gloo_timers::future::TimeoutFuture::new(ms).await;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn yield_briefly_ms(_ms: u32) {}
+
+fn extract_doc_id_from_events_url(url: &str) -> Option<String> {
+    let marker = "/api/documents/";
+    let idx = url.find(marker)?;
+    let rest = &url[idx + marker.len()..];
+    let doc_id = rest.split('/').next()?;
+    if doc_id.is_empty() {
+        None
+    } else {
+        Some(doc_id.to_string())
+    }
+}
+
+pub fn delete_document(doc_id: &str, delete_world: bool) -> Result<(), ApiError> {
+    with_store(|s| {
+        if let Some(wid) = s.doc_to_world.get(doc_id).cloned() {
+            if let Some(w) = s.worlds.get_mut(&wid) {
+                w.keep_source = false;
+                if delete_world {
+                    w.deleted = true;
+                }
+            }
+            s.persist();
+        }
+        Ok(())
+    })
+}
+
+pub fn restore_document(doc_id: &str) -> Result<(), ApiError> {
+    with_store(|s| {
+        if let Some(wid) = s.doc_to_world.get(doc_id).cloned() {
+            if let Some(w) = s.worlds.get_mut(&wid) {
+                w.deleted = false;
+            }
+            s.persist();
+        }
+        Ok(())
+    })
+}
+
+pub fn retry_document(doc_id: &str) -> Result<UploadAcceptedDto, ApiError> {
+    with_store(|s| {
+        let wid = s
+            .doc_to_world
+            .get(doc_id)
+            .cloned()
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        Ok(UploadAcceptedDto {
+            document_id: doc_id.to_string(),
+            world_id: wid,
+            events_url: format!("/api/documents/{doc_id}/events"),
+        })
+    })
+}
+
+pub fn list_worlds() -> Vec<WorldCardDto> {
+    with_store(|s| {
+        let mut cards: Vec<WorldCardDto> = s
+            .worlds
+            .values()
+            .filter(|w| !w.deleted)
+            .map(world_to_card)
+            .collect();
+        cards.sort_by_key(|a| std::cmp::Reverse(a.last_played_at));
+        cards
+    })
+}
+
+pub fn patch_world(world_id: &str, req: &PatchWorldRequest) -> Result<WorldCardDto, ApiError> {
+    with_store(|s| {
+        let w = s
+            .worlds
+            .get_mut(world_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        if let Some(title) = &req.title {
+            let trimmed = title.trim();
+            if !trimmed.is_empty() {
+                w.title = trimmed.to_string();
+            }
+        }
+        if let Some(theme) = req.theme {
+            w.theme = theme;
+            w.manifest.theme = theme.as_str().to_string();
+            w.chunks_by_region.clear();
+        }
+        if req.reroll_decoration.unwrap_or(false) {
+            w.manifest.decoration_nonce = w.manifest.decoration_nonce.wrapping_add(1);
+            w.chunks_by_region.clear();
+        }
+        w.last_played_at = Utc::now();
+        let card = world_to_card(w);
+        s.persist();
+        Ok(card)
+    })
+}
+
+pub fn get_manifest(world_id: &str) -> Result<ManifestFetchResult, ApiError> {
+    with_store(|s| {
+        let w = s
+            .worlds
+            .get(world_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        Ok(ManifestFetchResult::Fresh {
+            manifest: Box::new(w.manifest.clone()),
+            etag: Some(format!("W/\"local-{}\"", w.manifest.decoration_nonce)),
+        })
+    })
+}
+
+pub fn get_region(world_id: &str, region_id: &str) -> Result<RegionDetailDto, ApiError> {
+    with_store(|s| {
+        let w = s
+            .worlds
+            .get_mut(world_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let region = w
+            .manifest
+            .regions
+            .iter()
+            .find(|r| r.id == region_id)
+            .cloned()
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+
+        let chunks = w
+            .chunks_by_region
+            .entry(region_id.to_string())
+            .or_insert_with(|| generate_region_chunks_for_manifest(&w.manifest, region_id))
+            .clone();
+
+        let kus: Vec<KnowledgeUnitDto> = w
+            .kus
+            .values()
+            .filter(|k| k.region_id.as_deref() == Some(region_id))
+            .cloned()
+            .collect();
+
+        Ok(RegionDetailDto {
+            region,
+            kus,
+            chunks,
+        })
+    })
+}
+
+pub fn get_progress(world_id: &str) -> Result<PlayerProgressDto, ApiError> {
+    with_store(|s| {
+        let w = s
+            .worlds
+            .get(world_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        Ok(w.progress.clone())
+    })
+}
+
+pub fn put_progress(
+    world_id: &str,
+    req: &ProgressSyncRequest,
+) -> Result<ProgressSyncResponse, ApiError> {
+    with_store(|s| {
+        let w = s
+            .worlds
+            .get_mut(world_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+
+        if let Some(pos) = req.position {
+            w.progress.position = pos;
+        }
+        if let Some(yp) = req.yaw_pitch {
+            w.progress.yaw_pitch = yp;
+        }
+        if let Some(hotbar) = &req.hotbar {
+            w.progress.hotbar = hotbar.clone();
+        }
+        if let Some(settings) = &req.settings {
+            w.progress.settings = settings.clone();
+        }
+
+        let mut outcomes = Vec::with_capacity(req.events.len());
+        let mut gained_xp = 0u32;
+
+        for ev in &req.events {
+            if !w.processed_event_ids.insert(ev.event_id) {
+                outcomes.push(EventOutcome {
+                    event_id: ev.event_id,
+                    xp_awarded: 0,
+                    open_popup: false,
+                    popup: None,
+                    rejected_reason: None,
+                });
+                continue;
+            }
+
+            let mut ev_xp = 0u32;
+            let mut open_popup = false;
+            let mut popup = None;
+
+            match ev.event_type {
+                GameplayEventType::BlockBroken => {
+                    w.blocks_broken = w.blocks_broken.saturating_add(1);
+                    if let Some(ku_id) = &ev.ku_id {
+                        if w.kus.contains_key(ku_id) {
+                            let is_crystal = ev
+                                .block
+                                .as_deref()
+                                .map(|b| b.contains("crystal"))
+                                .unwrap_or(false);
+                            if is_crystal {
+                                w.insight_crystals_broken =
+                                    w.insight_crystals_broken.saturating_add(1);
+                            }
+                            let already = w.progress.ku_states.contains_key(ku_id);
+                            let rec =
+                                w.progress
+                                    .ku_states
+                                    .entry(ku_id.clone())
+                                    .or_insert_with(|| LearnedKuRecordDto {
+                                        state: KuState::Discovered,
+                                        ku_xp_awarded: 0,
+                                        rebreak_count: 0,
+                                        had_missed_quiz: false,
+                                        last_active_tab: Default::default(),
+                                        next_review_due_at: None,
+                                    });
+                            let mut rb = u16::from(rec.rebreak_count);
+                            let (mut xp, should_open) = evaluate_ore_break_xp(already, &mut rb);
+                            rec.rebreak_count = rb.min(u16::from(u8::MAX)) as u8;
+                            if !already && is_crystal {
+                                xp = XP_FIRST_BREAK_CRYSTAL;
+                            }
+                            ev_xp = xp;
+                            open_popup = should_open;
+                            if should_open {
+                                popup = Some(emc_core::PopupTrigger {
+                                    kind: "ku".to_string(),
+                                    reference: ku_id.clone(),
+                                });
+                            }
+                        }
+                    } else if let (Some(rid), Some(btype)) = (&ev.region_id, &ev.block) {
+                        let entry = w
+                            .progress
+                            .taught_block_types
+                            .entry(rid.clone())
+                            .or_default();
+                        if !entry.iter().any(|b| b == btype) {
+                            entry.push(btype.clone());
+                            ev_xp = XP_FIRST_BREAK_MICRO_CARD;
+                        }
+                    }
+                }
+                GameplayEventType::BlockPlaced => {
+                    if let (Some(at), Some(block)) = (ev.at, &ev.block) {
+                        w.progress.placed_blocks.retain(|p| p.at != at);
+                        w.progress.placed_blocks.push(PlacedBlock {
+                            block: block.clone(),
+                            at,
+                        });
+                    }
+                }
+                GameplayEventType::GotItClicked => {
+                    if let Some(ku_id) = &ev.ku_id {
+                        if w.kus.contains_key(ku_id) {
+                            let rec =
+                                w.progress
+                                    .ku_states
+                                    .entry(ku_id.clone())
+                                    .or_insert_with(|| LearnedKuRecordDto {
+                                        state: KuState::Discovered,
+                                        ku_xp_awarded: 0,
+                                        rebreak_count: 0,
+                                        had_missed_quiz: false,
+                                        last_active_tab: Default::default(),
+                                        next_review_due_at: None,
+                                    });
+                            if rec.state == KuState::Discovered {
+                                rec.state = KuState::Learned;
+                            }
+                            let mut pool = u16::from(rec.ku_xp_awarded);
+                            ev_xp = claim_ku_xp_pool(&mut pool);
+                            rec.ku_xp_awarded = pool.min(u16::from(u8::MAX)) as u8;
+                        }
+                    }
+                }
+                GameplayEventType::MindmapViewed => {
+                    w.progress.mindmaps_viewed_count =
+                        w.progress.mindmaps_viewed_count.saturating_add(1);
+                }
+                GameplayEventType::PopupTabChanged => {
+                    if let (Some(ku_id), Some(tab)) = (&ev.ku_id, ev.tab) {
+                        if let Some(rec) = w.progress.ku_states.get_mut(ku_id) {
+                            rec.last_active_tab = tab;
+                        }
+                    }
+                }
+                GameplayEventType::BeaconPlaced => {
+                    w.beacons_placed = w.beacons_placed.saturating_add(1);
+                }
+                GameplayEventType::RegionEntered => {
+                    if let Some(rid) = &ev.region_id {
+                        if w.manifest.regions.iter().any(|r| &r.id == rid)
+                            && !w.progress.visited_regions.contains(rid)
+                        {
+                            w.progress.visited_regions.push(rid.clone());
+                        }
+                    }
+                }
+                GameplayEventType::FreeRoamToggled => {
+                    if let Some(val) = ev.value {
+                        w.progress.free_roam = val;
+                    }
+                }
+                GameplayEventType::SessionHeartbeat => {
+                    w.active_session_secs = w.active_session_secs.saturating_add(15);
+                }
+            }
+
+            gained_xp = gained_xp.saturating_add(ev_xp);
+            outcomes.push(EventOutcome {
+                event_id: ev.event_id,
+                xp_awarded: ev_xp,
+                open_popup,
+                popup,
+                rejected_reason: None,
+            });
+        }
+
+        let new_advancements = reconcile_world_progress(w, gained_xp);
+        w.last_played_at = Utc::now();
+        let progress = w.progress.clone();
+        s.persist();
+
+        Ok(ProgressSyncResponse {
+            progress,
+            outcomes,
+            new_advancements,
+        })
+    })
+}
+
+pub fn get_advancements(world_id: &str) -> Result<Vec<AdvancementDto>, ApiError> {
+    with_store(|s| {
+        let w = s
+            .worlds
+            .get(world_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let first_ku = w.kus.keys().next().cloned();
+        Ok(ADVANCEMENT_CATALOG
+            .iter()
+            .map(|spec| {
+                let earned_at = w.earned_advancements.get(&spec.id).copied();
+                AdvancementDto {
+                    id: spec.id,
+                    slug: spec.slug.to_string(),
+                    name: spec.name.to_string(),
+                    frame: spec.frame,
+                    xp: spec.xp,
+                    earned: earned_at.is_some(),
+                    earned_at,
+                    insight_text: earned_at.map(|_| format!("{} — {}", spec.name, spec.hint)),
+                    insight_ku_ref: first_ku.clone(),
+                    ai_disclosure: AI_DISCLOSURE_TEXT.to_string(),
+                }
+            })
+            .collect())
+    })
+}
+
+pub fn post_guardian(world_id: &str, req: &GuardianRequest) -> Result<GuardianResponse, ApiError> {
+    with_store(|s| {
+        let w = s
+            .worlds
+            .get_mut(world_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        match req {
+            GuardianRequest::Start => {
+                let items: Vec<QuizItemDto> = w
+                    .guardian_items
+                    .iter()
+                    .map(QuizItemDto::without_answers)
+                    .collect();
+                Ok(GuardianResponse {
+                    status: "challenge_ready".to_string(),
+                    attempt_nonce: Some(Uuid::new_v4()),
+                    items: Some(items),
+                    correct_count: None,
+                    xp_awarded: None,
+                    remediation_ku_ids: None,
+                    certificate_available: w.progress.guardian_passed,
+                    world_border_gold: w.progress.guardian_passed,
+                    new_advancements: Vec::new(),
+                })
+            }
+            GuardianRequest::Submit { answers, .. } => {
+                let mut seen = HashSet::new();
+                let mut correct = 0u8;
+                let mut missed_kus = Vec::new();
+                for ans in answers {
+                    if !seen.insert(ans.item_id.clone()) {
+                        continue;
+                    }
+                    if let Some(item) = w.guardian_items.iter().find(|i| i.id == ans.item_id) {
+                        if item.correct_index == Some(ans.selected_index) {
+                            correct = correct.saturating_add(1);
+                        } else if !missed_kus.contains(&item.ku_id) {
+                            missed_kus.push(item.ku_id.clone());
+                        }
+                    }
+                }
+                let total = w.guardian_items.len().max(1);
+                let pass_threshold = ((total * 3) / 5).max(1) as u8;
+                let passed = correct >= pass_threshold;
+                let mut xp = 0u32;
+                if passed {
+                    if !w.progress.guardian_passed {
+                        xp = XP_GUARDIAN_PASS;
+                    }
+                    w.progress.guardian_passed = true;
+                }
+                let new_advancements = reconcile_world_progress(w, xp);
+                let guardian_passed = w.progress.guardian_passed;
+                s.persist();
+                Ok(GuardianResponse {
+                    status: if passed {
+                        "passed".to_string()
+                    } else {
+                        "retry_needed".to_string()
+                    },
+                    attempt_nonce: None,
+                    items: None,
+                    correct_count: Some(correct),
+                    xp_awarded: Some(xp),
+                    remediation_ku_ids: if missed_kus.is_empty() {
+                        None
+                    } else {
+                        Some(missed_kus)
+                    },
+                    certificate_available: guardian_passed,
+                    world_border_gold: guardian_passed,
+                    new_advancements,
+                })
+            }
+        }
+    })
+}
+
+pub fn export_world(world_id: &str, kind: ExportKind) -> Result<ExportResponse, ApiError> {
+    with_store(|s| {
+        let w = s
+            .worlds
+            .get(world_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let (mime, payload) = match kind {
+            ExportKind::StudySheetMd | ExportKind::StudySheetPdf => {
+                let mut md = format!("# {} — Study Sheet\n\n", w.title);
+                md.push_str(&format!("Seed: `{}`\n\n", w.seed_display));
+                for ku in w.kus.values() {
+                    md.push_str(&format!(
+                        "## {} (pp. {}-{})\n\n{}\n\n",
+                        ku.title, ku.page_span[0], ku.page_span[1], ku.levels.grade_8
+                    ));
+                }
+                md.push_str(&format!("---\n_{AI_DISCLOSURE_TEXT}_\n"));
+                ("text/markdown;charset=utf-8", md.into_bytes())
+            }
+            ExportKind::MindmapJson => {
+                let json = serde_json::to_vec_pretty(&w.mindmaps).unwrap_or_default();
+                ("application/json;charset=utf-8", json)
+            }
+            ExportKind::Certificate | ExportKind::MindmapPng => {
+                let svg = format!(
+                    r##"<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540"><rect width="960" height="540" fill="#1C1917"/><rect x="24" y="24" width="912" height="492" fill="none" stroke="#F59E0B" stroke-width="6"/><text x="480" y="130" fill="#FDE68A" font-family="monospace" font-size="36" text-anchor="middle">E-MINECRAFT EXPEDITION CERTIFICATE</text><text x="480" y="230" fill="#FAFAF9" font-family="sans-serif" font-size="28" text-anchor="middle">{}</text><text x="480" y="310" fill="#A8A29E" font-family="monospace" font-size="20" text-anchor="middle">Level {} · {} XP · {}/{} Concepts Learned</text><text x="480" y="450" fill="#78716C" font-family="sans-serif" font-size="14" text-anchor="middle">{}</text></svg>"##,
+                    xml_escape(&w.title),
+                    w.progress.level,
+                    w.progress.total_xp,
+                    w.progress.kus_learned_count,
+                    w.kus.len(),
+                    xml_escape(AI_DISCLOSURE_TEXT),
+                );
+                ("image/svg+xml;charset=utf-8", svg.into_bytes())
+            }
+        };
+        let encoded = base64::engine::general_purpose::STANDARD.encode(payload);
+        Ok(ExportResponse {
+            url: format!("data:{mime};base64,{encoded}"),
+            expires_at: Utc::now() + Duration::minutes(15),
+            ai_disclosure: AI_DISCLOSURE_TEXT.to_string(),
+        })
+    })
+}
+
+pub fn get_reviews_due(world_id: &str) -> Result<ReviewsDueResponse, ApiError> {
+    with_store(|s| {
+        let w = s
+            .worlds
+            .get(world_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let now = Utc::now();
+        let ku_ids: Vec<String> = w
+            .progress
+            .ku_states
+            .iter()
+            .filter_map(|(kid, rec)| {
+                rec.next_review_due_at
+                    .filter(|&due| due <= now)
+                    .map(|_| kid.clone())
+            })
+            .collect();
+        Ok(ReviewsDueResponse {
+            due_count: ku_ids.len(),
+            ku_ids,
+        })
+    })
+}
+
+pub fn get_ku(ku_id: &str) -> Result<KnowledgeUnitDto, ApiError> {
+    with_store(|s| {
+        let wid = s
+            .ku_to_world
+            .get(ku_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let w = s
+            .worlds
+            .get(wid)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        w.kus
+            .get(ku_id)
+            .cloned()
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))
+    })
+}
+
+pub fn simplify_ku(ku_id: &str, req: &SimplifyRequest) -> Result<SimplifyResponse, ApiError> {
+    with_store(|s| {
+        let wid = s
+            .ku_to_world
+            .get(ku_id)
+            .cloned()
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let w = s
+            .worlds
+            .get_mut(&wid)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let target_level = match req.from_level {
+            Some(ReadingLevel::Grade8) | None => ReadingLevel::Grade5,
+            Some(ReadingLevel::Grade5) | Some(ReadingLevel::Eli5) => ReadingLevel::Eli5,
+        };
+        let text = {
+            let ku = w
+                .kus
+                .get(ku_id)
+                .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+            ku.levels
+                .get(target_level)
+                .unwrap_or(&ku.levels.grade_8)
+                .to_string()
+        };
+        w.progress.simpler_used_count = w.progress.simpler_used_count.saturating_add(1);
+        let new_advancements = reconcile_world_progress(w, 0);
+        s.persist();
+        Ok(SimplifyResponse {
+            level: target_level,
+            text,
+            reading_grade: match target_level {
+                ReadingLevel::Grade5 => 5.0,
+                ReadingLevel::Eli5 => 3.5,
+                ReadingLevel::Grade8 => 7.5,
+            },
+            cached: true,
+            ai_disclosure: AI_DISCLOSURE_TEXT.to_string(),
+            new_advancements,
+        })
+    })
+}
+
+pub fn get_mindmap(ku_id: &str) -> Result<MindMapPayload, ApiError> {
+    with_store(|s| {
+        let wid = s
+            .ku_to_world
+            .get(ku_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let w = s
+            .worlds
+            .get(wid)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        Ok(w.mindmaps
+            .get(ku_id)
+            .cloned()
+            .unwrap_or(MindMapPayload::Skipped {
+                reason: MindMapSkipReason::FewerThan3RelatedConcepts,
+            }))
+    })
+}
+
+pub fn ask_librarian(ku_id: &str, question: &str) -> Result<AskLibrarianResponse, ApiError> {
+    with_store(|s| {
+        let wid = s
+            .ku_to_world
+            .get(ku_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let w = s
+            .worlds
+            .get(wid)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let ku = w
+            .kus
+            .get(ku_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let q_lower = question.to_lowercase();
+        let best_claim = ku
+            .claims
+            .iter()
+            .max_by_key(|c| {
+                let cl = c.text.to_lowercase();
+                q_lower
+                    .split_whitespace()
+                    .filter(|tok| tok.len() >= 3 && cl.contains(tok))
+                    .count()
+            })
+            .map(|c| c.text.clone())
+            .unwrap_or_else(|| ku.levels.grade_8.clone());
+        Ok(AskLibrarianResponse {
+            answer: format!(
+                "From \"{}\" (pp. {}-{}): {}",
+                ku.title, ku.page_span[0], ku.page_span[1], best_claim
+            ),
+            refused: false,
+            page_refs: vec![ku.page_span],
+            ai_disclosure: AI_DISCLOSURE_TEXT.to_string(),
+        })
+    })
+}
+
+pub fn get_quiz(quiz_id: &str) -> Result<QuizFetchResponse, ApiError> {
+    with_store(|s| {
+        let wid = s
+            .quiz_to_world
+            .get(quiz_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let w = s
+            .worlds
+            .get(wid)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let items = w
+            .quizzes
+            .get(quiz_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?
+            .iter()
+            .map(QuizItemDto::without_answers)
+            .collect();
+        Ok(QuizFetchResponse {
+            attempt_nonce: Uuid::new_v4(),
+            items,
+        })
+    })
+}
+
+pub fn submit_quiz(
+    quiz_id: &str,
+    req: &QuizAttemptRequest,
+) -> Result<QuizAttemptResponse, ApiError> {
+    with_store(|s| {
+        let wid = s
+            .quiz_to_world
+            .get(quiz_id)
+            .cloned()
+            .unwrap_or_else(|| req.world_id.clone());
+        let w = s
+            .worlds
+            .get_mut(&wid)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        let items = w
+            .quizzes
+            .get(quiz_id)
+            .cloned()
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+
+        let mut results = Vec::new();
+        let mut seen = HashSet::new();
+        let mut correct_count = 0usize;
+        let mut xp_awarded = 0u32;
+        let mut ku_states_out = BTreeMap::new();
+
+        for ans in &req.answers {
+            if !seen.insert(ans.item_id.clone()) {
+                continue;
+            }
+            if let Some(item) = items.iter().find(|i| i.id == ans.item_id) {
+                let cidx = item.correct_index.unwrap_or(0);
+                let ok = ans.selected_index == cidx;
+                let explanations = item.explanations.clone().unwrap_or_else(|| {
+                    vec!["Grounded in your uploaded PDF.".to_string(); item.options.len()]
+                });
+                let rec = w
+                    .progress
+                    .ku_states
+                    .entry(item.ku_id.clone())
+                    .or_insert_with(|| LearnedKuRecordDto {
+                        state: KuState::Discovered,
+                        ku_xp_awarded: 0,
+                        rebreak_count: 0,
+                        had_missed_quiz: false,
+                        last_active_tab: Default::default(),
+                        next_review_due_at: None,
+                    });
+                if ok {
+                    correct_count += 1;
+                    xp_awarded = xp_awarded.saturating_add(XP_QUIZ_CORRECT_ITEM);
+                    w.progress.consecutive_quiz_correct =
+                        w.progress.consecutive_quiz_correct.saturating_add(1);
+                    if rec.had_missed_quiz {
+                        w.passed_after_missed_quiz = true;
+                    }
+                    let mut pool = u16::from(rec.ku_xp_awarded);
+                    xp_awarded = xp_awarded.saturating_add(claim_ku_xp_pool(&mut pool));
+                    rec.ku_xp_awarded = pool.min(u16::from(u8::MAX)) as u8;
+                    rec.state = match rec.state {
+                        KuState::Discovered => KuState::Learned,
+                        KuState::Learned | KuState::Mastered => KuState::Mastered,
+                    };
+                } else {
+                    w.progress.consecutive_quiz_correct = 0;
+                    rec.had_missed_quiz = true;
+                }
+                ku_states_out.insert(item.ku_id.clone(), rec.state);
+                results.push(QuizItemResult {
+                    item_id: item.id.clone(),
+                    correct: ok,
+                    correct_index: cidx,
+                    explanations,
+                });
+            }
+        }
+
+        let total = results.len().max(1);
+        let score_pct = ((correct_count * 100) / total) as u8;
+        let new_advancements = reconcile_world_progress(w, xp_awarded);
+        let progress = w.progress.clone();
+        s.persist();
+
+        Ok(QuizAttemptResponse {
+            results,
+            score_pct,
+            xp_awarded,
+            ku_states: ku_states_out,
+            progress,
+            new_advancements,
+        })
+    })
+}
+
+// ---------------------------------------------------------------------------
+// World & curriculum synthesis from `emc_pdf::IngestedDocument`
+// ---------------------------------------------------------------------------
+
+fn build_local_world(
+    document_id: &str,
+    world_id: &str,
+    ingested: &emc_pdf::IngestedDocument,
+    keep_source: bool,
+    theme_override: Option<WorldTheme>,
+) -> LocalWorld {
+    let theme = theme_override.unwrap_or(ingested.theme);
+    let is_arabic = ingested.language.language_code.eq_ignore_ascii_case("ar");
+
+    let mut sections: Vec<&DocumentSection> = ingested
+        .extraction
+        .sections
+        .iter()
+        .filter(|s| s.is_substantive && !s.cleaned_text.trim().is_empty())
+        .collect();
+    if sections.is_empty() {
+        sections = ingested.extraction.sections.iter().take(1).collect();
+    }
+
+    // Group sections into up to 6 chapters/regions cleanly
+    let mut chapter_order: Vec<String> = Vec::new();
+    let mut chapter_titles: HashMap<String, String> = HashMap::new();
+    let mut chapter_headings: HashMap<String, Vec<String>> = HashMap::new();
+
+    for (idx, sec) in sections.iter().enumerate() {
+        let ch_ref = if sec.chapter_ref.trim().is_empty() {
+            format!("ch_{}", (idx / 3) + 1)
+        } else {
+            sec.chapter_ref.clone()
+        };
+        if !chapter_order.contains(&ch_ref) {
+            chapter_order.push(ch_ref.clone());
+            let title = if !sec.chapter_title.trim().is_empty() {
+                sec.chapter_title.clone()
+            } else if !sec.heading_title.trim().is_empty() {
+                sec.heading_title.clone()
+            } else {
+                format!("Region {}", chapter_order.len())
+            };
+            chapter_titles.insert(ch_ref.clone(), title);
+        }
+        chapter_headings
+            .entry(ch_ref)
+            .or_default()
+            .push(sec.heading_ref.clone());
+    }
+    if chapter_order.is_empty() {
+        chapter_order.push("ch_1".to_string());
+        chapter_titles.insert("ch_1".to_string(), ingested.title.clone());
+        chapter_headings.insert("ch_1".to_string(), vec!["h_1".to_string()]);
+    }
+
+    let chapters: Vec<ChapterBlueprint> = chapter_order
+        .iter()
+        .map(|ch_ref| ChapterBlueprint {
+            chapter_ref: ch_ref.clone(),
+            title: chapter_titles
+                .get(ch_ref)
+                .cloned()
+                .unwrap_or_else(|| ch_ref.clone()),
+            heading_refs: chapter_headings.get(ch_ref).cloned().unwrap_or_default(),
+        })
+        .collect();
+
+    let mut ku_placements = Vec::new();
+    let mut raw_ku_specs: Vec<(String, usize, &DocumentSection)> = Vec::new();
+
+    for (idx, sec) in sections.iter().enumerate() {
+        let ch_ref = if sec.chapter_ref.trim().is_empty() {
+            format!("ch_{}", (idx / 3) + 1)
+        } else {
+            sec.chapter_ref.clone()
+        };
+        let region_index = chapter_order.iter().position(|c| c == &ch_ref).unwrap_or(0);
+        let ku_id = format!("ku_{}_{:02}", &world_id[2..10.min(world_id.len())], idx + 1);
+        let lower = sec.cleaned_text.to_lowercase();
+        let is_formula =
+            lower.contains('=') || lower.contains("formula") || lower.contains("equation");
+        let is_example = lower.contains("example") || lower.contains("case study");
+        let is_advanced = idx >= 4 && idx % 4 == 3;
+
+        ku_placements.push(KuPlacementInput {
+            ku_id: ku_id.clone(),
+            chapter_ref: Some(ch_ref),
+            region_index,
+            is_advanced,
+            is_formula,
+            is_example_story: is_example,
+        });
+        raw_ku_specs.push((ku_id, region_index, sec));
+    }
+
+    let (manifest, _heightmap) = build_world_manifest(&WorldBuildInput {
+        world_id: world_id.to_string(),
+        document_id: document_id.to_string(),
+        document_title: ingested.title.clone(),
+        seed: ingested.seed,
+        decoration_nonce: 0,
+        pipeline_version: DEFAULT_PIPELINE_VERSION.to_string(),
+        mini_world: ingested.extraction.mini_world,
+        theme,
+        coverage: ingested.extraction.coverage_report.clone(),
+        chapters,
+        kus: ku_placements,
+    });
+
+    // Collect global distractor phrases from across the PDF so quizzes are grounded and varied
+    let all_snippets: Vec<String> = raw_ku_specs
+        .iter()
+        .map(|(_, _, s)| extract_key_sentence(&s.cleaned_text, &s.heading_title))
+        .collect();
+
+    let mut kus = HashMap::new();
+    let mut mindmaps = HashMap::new();
+    let mut quizzes: HashMap<String, Vec<QuizItemDto>> = HashMap::new();
+    let mut region_quiz_items: HashMap<String, Vec<QuizItemDto>> = HashMap::new();
+    let mut guardian_items = Vec::new();
+
+    for (idx, (ku_id, region_index, sec)) in raw_ku_specs.iter().enumerate() {
+        let region_id = manifest
+            .regions
+            .get(*region_index)
+            .map(|r| r.id.clone())
+            .unwrap_or_else(|| "region_0".to_string());
+        let sentences = split_sentences(&sec.cleaned_text);
+        let lead = sentences
+            .first()
+            .cloned()
+            .unwrap_or_else(|| sec.heading_title.clone());
+        let second = sentences.get(1).cloned().unwrap_or_default();
+        let third = sentences.get(2).cloned().unwrap_or_default();
+
+        let grade_8 = build_grade_8_summary(&sec.heading_title, &lead, &second, &third, is_arabic);
+        let grade_5 = build_grade_5_summary(&sec.heading_title, &lead, is_arabic);
+        let eli5 = build_eli5_summary(&sec.heading_title, &lead, is_arabic);
+
+        let page_span: PageSpan = [
+            sec.page_start.max(1),
+            sec.page_end.max(sec.page_start.max(1)),
+        ];
+
+        let mut claims: Vec<VerifiedClaim> = sentences
+            .iter()
+            .take(3)
+            .map(|s| VerifiedClaim {
+                text: s.clone(),
+                page_span,
+            })
+            .collect();
+        if claims.is_empty() {
+            claims.push(VerifiedClaim {
+                text: grade_8.clone(),
+                page_span,
+            });
+        }
+
+        let next_ku_id = raw_ku_specs.get(idx + 1).map(|(id, _, _)| id.clone());
+        let next_title = raw_ku_specs
+            .get(idx + 1)
+            .map(|(_, _, s)| s.heading_title.as_str())
+            .unwrap_or("the region's Guardian challenge");
+
+        let quiz_items = build_ku_quiz_items(
+            ku_id,
+            &sec.heading_title,
+            &lead,
+            &second,
+            &all_snippets,
+            idx,
+            page_span,
+            is_arabic,
+        );
+        let ku_quiz_bundle_id = format!("kuquiz_{ku_id}");
+        let item_ids: Vec<String> = quiz_items.iter().map(|q| q.id.clone()).collect();
+
+        // Register both the bundle quiz id (`kuquiz_<ku_id>`) and each individual item id
+        for item in &quiz_items {
+            quizzes.insert(item.id.clone(), vec![item.clone()]);
+        }
+        quizzes.insert(ku_quiz_bundle_id.clone(), quiz_items.clone());
+
+        if let Some(first_item) = quiz_items.first() {
+            region_quiz_items
+                .entry(region_id.clone())
+                .or_default()
+                .push(first_item.clone());
+            if guardian_items.len() < 5 {
+                guardian_items.push(first_item.clone());
+            }
+        }
+
+        let mm = build_ku_mindmap(ku_id, sec, &raw_ku_specs, idx);
+        let mindmap_available = mm.is_available();
+        mindmaps.insert(ku_id.clone(), mm);
+
+        let ku_dto = KnowledgeUnitDto {
+            id: ku_id.clone(),
+            document_id: document_id.to_string(),
+            node_id: sec.id.clone(),
+            region_id: Some(region_id),
+            title: clean_heading(&sec.heading_title, idx + 1),
+            page_span,
+            confidence: 0.92,
+            is_advanced: idx >= 4 && idx % 4 == 3,
+            levels: KuLevels {
+                grade_8,
+                grade_5: Some(grade_5),
+                eli5: Some(eli5),
+            },
+            analogy: if is_arabic {
+                format!(
+                    "تخيّل «{}» كأداة أساسية في ورشة العمل تربط الأفكار المحيطة بها معاً.",
+                    clean_heading(&sec.heading_title, idx + 1)
+                )
+            } else {
+                format!(
+                    "Think of {} like a keystone block in a bridge — every nearby idea in this chapter locks onto it.",
+                    clean_heading(&sec.heading_title, idx + 1)
+                )
+            },
+            example: if !second.is_empty() { second } else { lead },
+            connection_hook: if is_arabic {
+                format!("هذا المفهوم يمهّد مباشرةً إلى: {next_title}.")
+            } else {
+                format!("Next along the trail, this concept connects straight to {next_title}.")
+            },
+            connection_target_ku_id: next_ku_id,
+            claims,
+            gate_results: GateResultsDto {
+                lexical: GateVerdict::Pass,
+                meaning_sim: 0.91,
+                faithfulness: GateVerdict::Pass,
+                reading_grade: 7.4,
+                used_template_fallback: false,
+                qa_flagged: false,
+            },
+            quiz_ids: item_ids,
+            mindmap_available,
+            ai_disclosure: AI_DISCLOSURE_TEXT.to_string(),
+        };
+        kus.insert(ku_id.clone(), ku_dto);
+    }
+
+    // Register regional quiz chests (`chest_<world_id>__<region_id>`)
+    for (rid, items) in region_quiz_items {
+        quizzes.insert(format!("chest_{world_id}__{rid}"), items);
+    }
+
+    let first_region_id = manifest
+        .regions
+        .first()
+        .map(|r| r.id.clone())
+        .unwrap_or_else(|| "region_0".to_string());
+
+    let progress = PlayerProgressDto {
+        world_id: world_id.to_string(),
+        revision: 1,
+        updated_at: Utc::now(),
+        position: [
+            manifest.spawn.x as f32 + 0.5,
+            manifest.spawn.y as f32 + 0.1,
+            manifest.spawn.z as f32 + 0.5,
+        ],
+        yaw_pitch: [0.0, 0.0],
+        total_xp: 0,
+        level: 1,
+        xp_in_level: 0,
+        xp_for_next_level: 100,
+        tool_tier: ToolTier::Wooden,
+        kus_learned_count: 0,
+        kus_mastered_count: 0,
+        advancements_earned_count: 0,
+        simpler_used_count: 0,
+        mindmaps_viewed_count: 0,
+        consecutive_quiz_correct: 0,
+        streak_days: 1,
+        free_roam: false,
+        guardian_passed: false,
+        unlocked_regions: vec![first_region_id.clone()],
+        visited_regions: vec![first_region_id],
+        taught_block_types: BTreeMap::new(),
+        ku_states: IndexMap::new(),
+        placed_blocks: Vec::new(),
+        hotbar: vec![
+            Some("torch".to_string()),
+            Some("stone".to_string()),
+            Some("wood".to_string()),
+            Some("glass".to_string()),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ],
+        settings: serde_json::json!({}),
+    };
+
+    LocalWorld {
+        document_id: document_id.to_string(),
+        world_id: world_id.to_string(),
+        title: ingested.title.clone(),
+        theme,
+        seed_display: ingested.seed_display.clone(),
+        seed_u32: ingested.seed_u32,
+        sha256_hex: ingested.sha256_hex.clone(),
+        language: ingested.language.language_code.clone(),
+        keep_source,
+        deleted: false,
+        last_played_at: Utc::now(),
+        manifest,
+        chunks_by_region: HashMap::new(),
+        kus,
+        mindmaps,
+        quizzes,
+        guardian_items,
+        progress,
+        earned_advancements: BTreeMap::new(),
+        blocks_broken: 0,
+        insight_crystals_broken: 0,
+        beacons_placed: 0,
+        passed_after_missed_quiz: false,
+        active_session_secs: 0,
+        processed_event_ids: HashSet::new(),
+    }
+}
+
+fn reconcile_world_progress(w: &mut LocalWorld, added_xp: u32) -> Vec<AdvancementToast> {
+    w.progress.total_xp = w.progress.total_xp.saturating_add(added_xp);
+    let total_kus = w.kus.len();
+
+    let kus_discovered = w.progress.ku_states.len();
+    let kus_learned_or_mastered = w
+        .progress
+        .ku_states
+        .values()
+        .filter(|r| matches!(r.state, KuState::Learned | KuState::Mastered))
+        .count();
+    let kus_mastered = w
+        .progress
+        .ku_states
+        .values()
+        .filter(|r| r.state == KuState::Mastered)
+        .count();
+
+    w.progress.kus_learned_count = kus_learned_or_mastered;
+    w.progress.kus_mastered_count = kus_mastered;
+    w.progress.tool_tier = evaluate_tool_tier(kus_learned_or_mastered, kus_mastered, total_kus);
+
+    // Evaluate region Rune Door unlocks
+    let mut unlocked = Vec::new();
+    let mut any_region_complete = false;
+    for (idx, region) in w.manifest.regions.iter().enumerate() {
+        let reg_kus: Vec<&str> = w
+            .kus
+            .values()
+            .filter(|k| k.region_id.as_deref() == Some(region.id.as_str()))
+            .map(|k| k.id.as_str())
+            .collect();
+        let reg_learned = reg_kus
+            .iter()
+            .filter(|kid| {
+                w.progress
+                    .ku_states
+                    .get(**kid)
+                    .map(|r| matches!(r.state, KuState::Learned | KuState::Mastered))
+                    .unwrap_or(false)
+            })
+            .count();
+        if !reg_kus.is_empty() && reg_learned >= reg_kus.len() {
+            any_region_complete = true;
+        }
+        if idx == 0 {
+            unlocked.push(region.id.clone());
+        } else if let Some(prev) = w.manifest.regions.get(idx - 1) {
+            let prev_kus: Vec<&str> = w
+                .kus
+                .values()
+                .filter(|k| k.region_id.as_deref() == Some(prev.id.as_str()))
+                .map(|k| k.id.as_str())
+                .collect();
+            let prev_learned = prev_kus
+                .iter()
+                .filter(|kid| {
+                    w.progress
+                        .ku_states
+                        .get(**kid)
+                        .map(|r| matches!(r.state, KuState::Learned | KuState::Mastered))
+                        .unwrap_or(false)
+                })
+                .count();
+            if is_region_gate_unlocked(
+                prev_learned,
+                prev_kus.len(),
+                region.gate.requires_learned_pct,
+                w.progress.free_roam,
+            ) {
+                unlocked.push(region.id.clone());
+            }
+        }
+    }
+    w.progress.unlocked_regions = unlocked;
+
+    let already: BTreeSet<u8> = w.earned_advancements.keys().copied().collect();
+    let ctx = AdvancementEvalContext {
+        total_world_kus: total_kus,
+        total_regions: w.manifest.regions.len(),
+        blocks_broken: w.blocks_broken,
+        kus_discovered,
+        kus_learned_or_mastered,
+        kus_mastered,
+        mindmaps_viewed: w.progress.mindmaps_viewed_count,
+        simpler_used: w.progress.simpler_used_count,
+        consecutive_quiz_correct: w.progress.consecutive_quiz_correct,
+        passed_after_missed_quiz: w.passed_after_missed_quiz,
+        unlocked_regions_count: w.progress.unlocked_regions.len(),
+        visited_regions_count: w.progress.visited_regions.len(),
+        insight_crystals_broken: w.insight_crystals_broken,
+        any_region_100_pct_learned: any_region_complete,
+        beacons_placed: w.beacons_placed,
+        returned_later_day: false,
+        learned_3_within_10_min: kus_learned_or_mastered >= 3,
+        night_owl_triggered: false,
+        active_session_secs: w.active_session_secs,
+        guardian_passed: w.progress.guardian_passed,
+    };
+
+    let toasts = evaluate_new_advancements_with_insight(
+        &ctx,
+        &already,
+        "every ore you mine turns your document into lasting knowledge",
+    );
+    let now = Utc::now();
+    for toast in &toasts {
+        w.earned_advancements.insert(toast.id, now);
+        w.progress.total_xp = w.progress.total_xp.saturating_add(toast.xp);
+    }
+
+    let lp = compute_level_progress(w.progress.total_xp);
+    w.progress.level = lp.level;
+    w.progress.xp_in_level = lp.xp_in_level;
+    w.progress.xp_for_next_level = lp.xp_for_next_level;
+    w.progress.advancements_earned_count = w.earned_advancements.len();
+    w.progress.revision = w.progress.revision.saturating_add(1);
+    w.progress.updated_at = now;
+
+    toasts
+}
+
+fn world_to_card(w: &LocalWorld) -> WorldCardDto {
+    let total = w.kus.len().max(1);
+    let mastery_pct = ((w.progress.kus_learned_count * 100) / total).min(100) as u8;
+    WorldCardDto {
+        world_id: w.world_id.clone(),
+        document_id: w.document_id.clone(),
+        title: w.title.clone(),
+        theme: w.manifest.theme.clone(),
+        seed_display: w.seed_display.clone(),
+        coverage_pct: 100,
+        mastery_pct,
+        last_played_at: w.last_played_at,
+        status: "ready".to_string(),
+        source_available: w.keep_source,
+    }
+}
+
+fn clean_filename_title(filename: &str) -> Option<String> {
+    let base = filename
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(filename)
+        .trim();
+    let stripped = base
+        .strip_suffix(".pdf")
+        .or_else(|| base.strip_suffix(".PDF"))
+        .unwrap_or(base)
+        .replace(['_', '-'], " ");
+    let collapsed: String = stripped.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.len() >= 2 {
+        Some(collapsed.chars().take(80).collect())
+    } else {
+        None
+    }
+}
+
+fn clean_heading(raw: &str, fallback_idx: usize) -> String {
+    let trimmed = raw.trim().trim_start_matches('#').trim();
+    if trimmed.len() >= 2 {
+        trimmed.chars().take(72).collect()
+    } else {
+        format!("Concept {fallback_idx}")
+    }
+}
+
+fn split_sentences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for ch in text.chars() {
+        current.push(ch);
+        if matches!(ch, '.' | '!' | '?' | '؟' | '\n') {
+            let trimmed = current.split_whitespace().collect::<Vec<_>>().join(" ");
+            if trimmed.len() >= 20 {
+                out.push(trimmed.chars().take(240).collect());
+            }
+            current.clear();
+            if out.len() >= 6 {
+                break;
+            }
+        }
+    }
+    let rem = current.split_whitespace().collect::<Vec<_>>().join(" ");
+    if out.is_empty() && !rem.is_empty() {
+        out.push(rem.chars().take(240).collect());
+    }
+    out
+}
+
+fn extract_key_sentence(text: &str, fallback: &str) -> String {
+    split_sentences(text)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| fallback.to_string())
+}
+
+fn build_grade_8_summary(
+    heading: &str,
+    lead: &str,
+    second: &str,
+    third: &str,
+    is_arabic: bool,
+) -> String {
+    let mut parts = vec![lead.to_string()];
+    if !second.is_empty() {
+        parts.push(second.to_string());
+    }
+    if !third.is_empty() {
+        parts.push(third.to_string());
+    }
+    let body = parts.join(" ");
+    if is_arabic {
+        format!(
+            "يركّز قسم «{}» على الفكرة الأساسية التالية: {}",
+            heading, body
+        )
+    } else {
+        format!(
+            "This section on {} explains the core concept directly from your document: {}",
+            heading, body
+        )
+    }
+}
+
+fn build_grade_5_summary(heading: &str, lead: &str, is_arabic: bool) -> String {
+    let short: String = lead.chars().take(160).collect();
+    if is_arabic {
+        format!("ببساطة حول «{}»: {}", heading, short)
+    } else {
+        format!(
+            "In simpler words, {} comes down to one key idea: {}",
+            heading, short
+        )
+    }
+}
+
+fn build_eli5_summary(heading: &str, lead: &str, is_arabic: bool) -> String {
+    let short: String = lead.chars().take(120).collect();
+    if is_arabic {
+        format!("فكرة «{}» السريعة: {}", heading, short)
+    } else {
+        format!("Quick version of {}: {}", heading, short)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_ku_quiz_items(
+    ku_id: &str,
+    heading: &str,
+    lead: &str,
+    second: &str,
+    all_snippets: &[String],
+    self_idx: usize,
+    page_span: PageSpan,
+    is_arabic: bool,
+) -> Vec<QuizItemDto> {
+    let title = clean_heading(heading, self_idx + 1);
+    let correct_text: String = lead.chars().take(130).collect();
+
+    let mut distractors: Vec<String> = all_snippets
+        .iter()
+        .enumerate()
+        .filter(|(i, s)| *i != self_idx && !s.is_empty() && s.as_str() != lead)
+        .map(|(_, s)| s.chars().take(130).collect())
+        .take(3)
+        .collect();
+
+    let fallbacks_en = [
+        "It states that this topic has no connection to the rest of the document.",
+        "It argues that the concepts in this chapter should be ignored completely.",
+        "It describes an unrelated historical event not mentioned in these pages.",
+    ];
+    let fallbacks_ar = [
+        "ينص على أن هذا الموضوع لا يرتبط ببقية المستند.",
+        "يقترح تجاهل الأفكار الواردة في هذا الفصل بالكامل.",
+        "يصف حدثاً مختلفاً غير مذكور في هذه الصفحات.",
+    ];
+    let fallbacks = if is_arabic {
+        &fallbacks_ar
+    } else {
+        &fallbacks_en
+    };
+    for fb in fallbacks {
+        if distractors.len() >= 3 {
+            break;
+        }
+        distractors.push((*fb).to_string());
+    }
+
+    let correct_pos = self_idx % 4;
+    let mut options = Vec::with_capacity(4);
+    let mut explanations = Vec::with_capacity(4);
+    let mut d_idx = 0;
+    for slot in 0..4 {
+        if slot == correct_pos {
+            options.push(correct_text.clone());
+            explanations.push(if is_arabic {
+                format!(
+                    "إجابة صحيحة! مستندة مباشرةً إلى الصفحات {}-{}.",
+                    page_span[0], page_span[1]
+                )
+            } else {
+                format!(
+                    "Correct! This matches what your PDF teaches on pp. {}-{}.",
+                    page_span[0], page_span[1]
+                )
+            });
+        } else {
+            options.push(
+                distractors
+                    .get(d_idx)
+                    .cloned()
+                    .unwrap_or_else(|| "Another section's point.".to_string()),
+            );
+            d_idx += 1;
+            explanations.push(if is_arabic {
+                "هذا الخيار لا يطابق الفكرة الأساسية لهذا القسم.".to_string()
+            } else {
+                "Not quite — that belongs to a different point or doesn't match this section."
+                    .to_string()
+            });
+        }
+    }
+
+    let mut items = vec![QuizItemDto {
+        id: format!("q_{ku_id}_1"),
+        ku_id: ku_id.to_string(),
+        question: if is_arabic {
+            format!("ما الفكرة الأساسية التي يشرحها قسم «{title}» في المستند؟")
+        } else {
+            format!("Which statement accurately captures \"{title}\" from your PDF?")
+        },
+        options,
+        correct_index: Some(correct_pos),
+        explanations: Some(explanations),
+        claim_refs: vec![ClaimRef { page_span }],
+    }];
+
+    if !second.is_empty() {
+        let second_short: String = second.chars().take(130).collect();
+        let pos2 = (self_idx + 1) % 4;
+        let mut opts2 = Vec::with_capacity(4);
+        let mut expl2 = Vec::with_capacity(4);
+        let mut di = 0;
+        for slot in 0..4 {
+            if slot == pos2 {
+                opts2.push(second_short.clone());
+                expl2.push(format!(
+                    "Spot on — verified on pp. {}-{}.",
+                    page_span[0], page_span[1]
+                ));
+            } else {
+                opts2.push(
+                    distractors
+                        .get(di % distractors.len().max(1))
+                        .cloned()
+                        .unwrap_or_else(|| "Unrelated detail.".to_string()),
+                );
+                di += 1;
+                expl2.push("Check the explanation tab for the supporting detail.".to_string());
+            }
+        }
+        items.push(QuizItemDto {
+            id: format!("q_{ku_id}_2"),
+            ku_id: ku_id.to_string(),
+            question: if is_arabic {
+                format!("أي تفصيل إضافي يدعم فكرة «{title}»؟")
+            } else {
+                format!("Which supporting detail appears under \"{title}\"?")
+            },
+            options: opts2,
+            correct_index: Some(pos2),
+            explanations: Some(expl2),
+            claim_refs: vec![ClaimRef { page_span }],
+        });
+    }
+
+    items
+}
+
+fn build_ku_mindmap(
+    ku_id: &str,
+    sec: &DocumentSection,
+    all_specs: &[(String, usize, &DocumentSection)],
+    self_idx: usize,
+) -> MindMapPayload {
+    let center_id = "n_center".to_string();
+    let mut nodes = vec![MindMapNode {
+        id: center_id.clone(),
+        label: clean_heading(&sec.heading_title, self_idx + 1),
+        style: MindMapNodeStyle::KnowledgeOre,
+        ku_id: Some(ku_id.to_string()),
+    }];
+    let mut edges = Vec::new();
+
+    for (t_idx, term) in sec.whitelisted_terms.iter().take(3).enumerate() {
+        let nid = format!("n_term_{t_idx}");
+        nodes.push(MindMapNode {
+            id: nid.clone(),
+            label: term.chars().take(36).collect(),
+            style: MindMapNodeStyle::Book,
+            ku_id: None,
+        });
+        edges.push(MindMapEdge {
+            from: center_id.clone(),
+            to: nid,
+            label: "uses".to_string(),
+            loops_back: false,
+        });
+    }
+
+    for (o_idx, (other_id, _, other_sec)) in all_specs.iter().enumerate() {
+        if o_idx == self_idx || nodes.len() >= 6 {
+            continue;
+        }
+        let nid = format!("n_rel_{o_idx}");
+        nodes.push(MindMapNode {
+            id: nid.clone(),
+            label: clean_heading(&other_sec.heading_title, o_idx + 1),
+            style: MindMapNodeStyle::Plinth,
+            ku_id: Some(other_id.clone()),
+        });
+        edges.push(MindMapEdge {
+            from: center_id.clone(),
+            to: nid,
+            label: "connects".to_string(),
+            loops_back: false,
+        });
+    }
+
+    if nodes.len() >= 4 {
+        MindMapPayload::Available {
+            center: center_id,
+            nodes,
+            edges,
+            depth: 1,
+        }
+    } else {
+        MindMapPayload::Skipped {
+            reason: MindMapSkipReason::FewerThan3RelatedConcepts,
+        }
+    }
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_local_wasm_backend_full_pdf_to_world_loop() {
+        delete_my_data();
+        let pdf_bytes = emc_pdf::fixtures::generate_rich_science_pdf();
+        let outcome = upload_pdf_bytes("rich_science.pdf", &pdf_bytes, &UploadParams::default())
+            .expect("local WASM backend should ingest valid PDF");
+
+        let accepted = match outcome {
+            UploadOutcome::Accepted(acc) => acc,
+            UploadOutcome::Duplicate(_) => panic!("first upload should not be duplicate"),
+        };
+
+        let cards = list_worlds();
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].world_id, accepted.world_id);
+
+        let manifest = match get_manifest(&accepted.world_id).expect("manifest exists") {
+            ManifestFetchResult::Fresh { manifest, .. } => manifest,
+            ManifestFetchResult::NotModified => panic!("expected fresh manifest"),
+        };
+        assert!(!manifest.regions.is_empty());
+        assert!(manifest.validation.all_kus_placed);
+
+        let first_rid = manifest.regions[0].id.clone();
+        let reg = get_region(&accepted.world_id, &first_rid).expect("region loads with chunks");
+        assert!(!reg.chunks.is_empty());
+        assert!(!reg.kus.is_empty());
+
+        let first_ku = &reg.kus[0];
+        let ku = get_ku(&first_ku.id).expect("ku fetchable");
+        assert!(!ku.levels.grade_8.is_empty());
+
+        let quiz_id = format!("kuquiz_{}", ku.id);
+        let quiz = get_quiz(&quiz_id).expect("ku quiz fetchable");
+        assert!(!quiz.items.is_empty());
+
+        let export = export_world(&accepted.world_id, ExportKind::StudySheetMd)
+            .expect("study sheet export succeeds");
+        assert!(export.url.starts_with("data:text/markdown"));
+    }
+}

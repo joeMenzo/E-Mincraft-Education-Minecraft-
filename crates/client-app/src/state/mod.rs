@@ -62,6 +62,7 @@ impl AuthStore {
         }
         #[cfg(target_arch = "wasm32")]
         {
+            let mut detected_base = String::new();
             if let Ok(resp) = gloo_net::http::Request::get("/config.json")
                 .header("Cache-Control", "no-cache")
                 .send()
@@ -69,10 +70,36 @@ impl AuthStore {
             {
                 if resp.ok() {
                     if let Ok(cfg) = resp.json::<RuntimeConfig>().await {
-                        let base = cfg.api_base_url.trim().trim_end_matches('/').to_string();
-                        self.api_base_url.set(base);
+                        detected_base = cfg.api_base_url.trim().trim_end_matches('/').to_string();
+                        self.api_base_url.set(detected_base.clone());
                     }
                 }
+            }
+            if detected_base.is_empty() {
+                // Probe same-origin `/healthz` to detect whether an `emc-server` API is attached
+                // (e.g. local dev or container host). If hosted statically without a backend
+                // (such as Vercel), automatically enable the in-browser WASM standalone engine.
+                let mut has_backend = false;
+                if let Ok(resp) = gloo_net::http::Request::get("/healthz")
+                    .header("Cache-Control", "no-cache")
+                    .send()
+                    .await
+                {
+                    if resp.ok() {
+                        if let Ok(val) = resp.json::<serde_json::Value>().await {
+                            if val.get("service").and_then(|s| s.as_str()) == Some("emc-server") {
+                                has_backend = true;
+                            }
+                        }
+                    }
+                }
+                if has_backend {
+                    crate::net::local_backend::disable_local_wasm_mode();
+                } else {
+                    crate::net::local_backend::enable_local_wasm_mode();
+                }
+            } else {
+                crate::net::local_backend::disable_local_wasm_mode();
             }
         }
         self.config_loaded.set(true);

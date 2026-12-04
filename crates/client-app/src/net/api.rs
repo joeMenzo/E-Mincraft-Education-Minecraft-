@@ -173,17 +173,27 @@ impl ApiClient {
         &self,
         device_fingerprint: Option<String>,
     ) -> Result<AuthTokenDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return Ok(crate::net::local_backend::auth_guest());
+        }
         let body = AuthGuestRequest { device_fingerprint };
         self.send_json("POST", "/api/auth/guest", Some(&body)).await
     }
 
     /// `POST /api/auth/merge`
     pub async fn auth_merge(&self, req: &AuthMergeRequest) -> Result<AuthTokenDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return Ok(crate::net::local_backend::auth_merge(req));
+        }
         self.send_json("POST", "/api/auth/merge", Some(req)).await
     }
 
     /// `DELETE /api/users/me/data`
     pub async fn delete_my_data(&self) -> Result<(), ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            crate::net::local_backend::delete_my_data();
+            return Ok(());
+        }
         let _ = self
             .send_empty_status("DELETE", "/api/users/me/data")
             .await?;
@@ -197,6 +207,22 @@ impl ApiClient {
         params: &UploadParams,
         abort_signal: Option<&web_sys::AbortSignal>,
     ) -> Result<UploadOutcome, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let buf = wasm_bindgen_futures::JsFuture::from(file.array_buffer())
+                    .await
+                    .map_err(|e| ApiError::Network(format!("Failed to read PDF bytes: {e:?}")))?;
+                let bytes = js_sys::Uint8Array::new(&buf).to_vec();
+                return crate::net::local_backend::upload_pdf_bytes(&file.name(), &bytes, params);
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                return Err(ApiError::Network(
+                    "In-browser PDF upload requires wasm32".to_string(),
+                ));
+            }
+        }
         let form = web_sys::FormData::new().map_err(|e| ApiError::Network(format!("{e:?}")))?;
         form.append_with_blob_and_filename("file", file, &file.name())
             .map_err(|e| ApiError::Network(format!("{e:?}")))?;
@@ -249,6 +275,9 @@ impl ApiClient {
 
     /// `DELETE /api/documents/{id}?delete_world=...`
     pub async fn delete_document(&self, doc_id: &str, delete_world: bool) -> Result<(), ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::delete_document(doc_id, delete_world);
+        }
         let path = format!("/api/documents/{doc_id}?delete_world={delete_world}");
         let _ = self.send_empty_status("DELETE", &path).await?;
         Ok(())
@@ -256,6 +285,9 @@ impl ApiClient {
 
     /// `POST /api/documents/{id}/restore`
     pub async fn restore_document(&self, doc_id: &str) -> Result<(), ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::restore_document(doc_id);
+        }
         let path = format!("/api/documents/{doc_id}/restore");
         let _ = self.send_empty_status("POST", &path).await?;
         Ok(())
@@ -268,6 +300,9 @@ impl ApiClient {
         force_english_teach: bool,
         rebuild: bool,
     ) -> Result<UploadAcceptedDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::retry_document(doc_id);
+        }
         let path = format!(
             "/api/documents/{doc_id}/retry?force_english_teach={force_english_teach}&rebuild={rebuild}"
         );
@@ -277,6 +312,9 @@ impl ApiClient {
 
     /// `GET /api/worlds`
     pub async fn list_worlds(&self) -> Result<Vec<WorldCardDto>, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return Ok(crate::net::local_backend::list_worlds());
+        }
         self.send_json::<(), Vec<WorldCardDto>>("GET", "/api/worlds", None)
             .await
     }
@@ -287,6 +325,9 @@ impl ApiClient {
         world_id: &str,
         req: &PatchWorldRequest,
     ) -> Result<WorldCardDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::patch_world(world_id, req);
+        }
         self.send_json("PATCH", &format!("/api/worlds/{world_id}"), Some(req))
             .await
     }
@@ -297,6 +338,9 @@ impl ApiClient {
         world_id: &str,
         if_none_match: Option<&str>,
     ) -> Result<ManifestFetchResult, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::get_manifest(world_id);
+        }
         let mut req =
             gloo_net::http::Request::get(&self.url(&format!("/api/worlds/{world_id}/manifest")));
         if let Some(tok) = &self.token {
@@ -332,6 +376,9 @@ impl ApiClient {
         world_id: &str,
         region_id: &str,
     ) -> Result<RegionDetailDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::get_region(world_id, region_id);
+        }
         self.send_json::<(), RegionDetailDto>(
             "GET",
             &format!("/api/worlds/{world_id}/regions/{region_id}"),
@@ -342,6 +389,9 @@ impl ApiClient {
 
     /// `GET /api/worlds/{id}/progress`
     pub async fn get_progress(&self, world_id: &str) -> Result<PlayerProgressDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::get_progress(world_id);
+        }
         self.send_json::<(), PlayerProgressDto>(
             "GET",
             &format!("/api/worlds/{world_id}/progress"),
@@ -356,6 +406,9 @@ impl ApiClient {
         world_id: &str,
         req: &ProgressSyncRequest,
     ) -> Result<ProgressSyncResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::put_progress(world_id, req);
+        }
         self.send_json(
             "PUT",
             &format!("/api/worlds/{world_id}/progress"),
@@ -366,6 +419,9 @@ impl ApiClient {
 
     /// `GET /api/worlds/{id}/advancements`
     pub async fn get_advancements(&self, world_id: &str) -> Result<Vec<AdvancementDto>, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::get_advancements(world_id);
+        }
         self.send_json::<(), Vec<AdvancementDto>>(
             "GET",
             &format!("/api/worlds/{world_id}/advancements"),
@@ -380,6 +436,9 @@ impl ApiClient {
         world_id: &str,
         req: &GuardianRequest,
     ) -> Result<GuardianResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::post_guardian(world_id, req);
+        }
         self.send_json(
             "POST",
             &format!("/api/worlds/{world_id}/guardian"),
@@ -394,6 +453,9 @@ impl ApiClient {
         world_id: &str,
         kind: ExportKind,
     ) -> Result<ExportResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::export_world(world_id, kind);
+        }
         let req = ExportRequest { kind };
         self.send_json(
             "POST",
@@ -405,6 +467,9 @@ impl ApiClient {
 
     /// `GET /api/worlds/{id}/reviews/due`
     pub async fn get_reviews_due(&self, world_id: &str) -> Result<ReviewsDueResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::get_reviews_due(world_id);
+        }
         self.send_json::<(), ReviewsDueResponse>(
             "GET",
             &format!("/api/worlds/{world_id}/reviews/due"),
@@ -419,6 +484,9 @@ impl ApiClient {
         ku_id: &str,
         level: Option<ReadingLevel>,
     ) -> Result<KnowledgeUnitDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::get_ku(ku_id);
+        }
         let path = match level {
             Some(lvl) => format!("/api/kus/{ku_id}?level={}", lvl.as_str()),
             None => format!("/api/kus/{ku_id}"),
@@ -433,12 +501,18 @@ impl ApiClient {
         ku_id: &str,
         req: &SimplifyRequest,
     ) -> Result<SimplifyResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::simplify_ku(ku_id, req);
+        }
         self.send_json("POST", &format!("/api/kus/{ku_id}/simplify"), Some(req))
             .await
     }
 
     /// `GET /api/kus/{id}/mindmap`
     pub async fn get_mindmap(&self, ku_id: &str) -> Result<MindMapPayload, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::get_mindmap(ku_id);
+        }
         self.send_json::<(), MindMapPayload>("GET", &format!("/api/kus/{ku_id}/mindmap"), None)
             .await
     }
@@ -449,6 +523,9 @@ impl ApiClient {
         ku_id: &str,
         question: String,
     ) -> Result<AskLibrarianResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::ask_librarian(ku_id, &question);
+        }
         let req = AskLibrarianRequest { question };
         self.send_json("POST", &format!("/api/kus/{ku_id}/ask"), Some(&req))
             .await
@@ -456,6 +533,9 @@ impl ApiClient {
 
     /// `GET /api/quizzes/{id}`
     pub async fn get_quiz(&self, quiz_id: &str) -> Result<QuizFetchResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::get_quiz(quiz_id);
+        }
         self.send_json::<(), QuizFetchResponse>("GET", &format!("/api/quizzes/{quiz_id}"), None)
             .await
     }
@@ -466,6 +546,9 @@ impl ApiClient {
         quiz_id: &str,
         req: &QuizAttemptRequest,
     ) -> Result<QuizAttemptResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::submit_quiz(quiz_id, req);
+        }
         self.send_json(
             "POST",
             &format!("/api/quizzes/{quiz_id}/attempts"),
@@ -476,6 +559,9 @@ impl ApiClient {
 
     /// `POST /api/events`
     pub async fn post_analytics(&self, batch: &AnalyticsBatchDto) -> Result<(), ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return Ok(());
+        }
         let url = self.url("/api/events");
         let mut req = gloo_net::http::Request::post(&url);
         if let Some(tok) = &self.token {
