@@ -31,7 +31,16 @@ impl Default for AppConfig {
 impl AppConfig {
     pub fn from_env() -> Self {
         let env_name = env::var("EMC_ENV").unwrap_or_else(|_| "development".to_string());
-        let bind_addr = env::var("EMC_BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
+        let bind_addr = env::var("EMC_BIND_ADDR")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                let port = env::var("PORT")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| "8080".to_string());
+                format!("0.0.0.0:{port}")
+            });
         let public_base_url =
             env::var("EMC_PUBLIC_BASE_URL").unwrap_or_else(|_| "http://localhost:8080".to_string());
         let jwt_secret = env::var("EMC_JWT_SECRET")
