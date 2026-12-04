@@ -81,6 +81,8 @@ struct LocalWorld {
     chunks_by_region: HashMap<String, Vec<ChunkPayload>>,
     #[serde(default)]
     section_excerpts: HashMap<String, String>,
+    #[serde(default)]
+    ai_enriched: bool,
     kus: HashMap<String, KnowledgeUnitDto>,
     mindmaps: HashMap<String, MindMapPayload>,
     quizzes: HashMap<String, Vec<QuizItemDto>>,
@@ -216,11 +218,12 @@ pub fn upload_pdf_bytes(
     let ingested = ingest_pdf_bytes(raw_bytes, &opts).map_err(|code| sign_err(code, None))?;
 
     with_store(|store| {
-        // Check duplicate active upload
+        // Check duplicate active upload — if an earlier upload wasn't AI-enriched yet
+        // (e.g. previous rate-limit fallback), rebuild it fresh so the user gets full AI quality.
         if let Some(existing_doc_id) = store.sha_to_doc.get(&ingested.sha256_hex) {
             if let Some(existing_wid) = store.doc_to_world.get(existing_doc_id) {
                 if let Some(w) = store.worlds.get(existing_wid) {
-                    if !w.deleted {
+                    if !w.deleted && w.ai_enriched {
                         return Ok(UploadOutcome::Duplicate(emc_core::DuplicateUploadDto {
                             duplicate: true,
                             existing_document_id: existing_doc_id.clone(),
@@ -479,6 +482,24 @@ struct AiSummarizeEnvelope {
 
 #[cfg(target_arch = "wasm32")]
 #[derive(Deserialize)]
+struct AiBatchEnvelope {
+    #[serde(default)]
+    ok: bool,
+    #[serde(default)]
+    results: Vec<AiBatchSectionResult>,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Deserialize)]
+struct AiBatchSectionResult {
+    #[serde(default)]
+    id: String,
+    #[serde(flatten)]
+    section: AiSectionResult,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Deserialize)]
 struct AiSectionResult {
     #[serde(default)]
     title: String,
@@ -577,65 +598,129 @@ where
 
     let total = tasks.len();
     let mut updated_any = false;
+    let mut quota_exhausted = false;
+    let mut processed = 0usize;
 
-    for (idx, (ku_id, heading, excerpt, page_span, lang)) in tasks.into_iter().enumerate() {
-        let pct = (22 + ((idx + 1) * 56) / total).min(78) as u8;
+    // Batch 3 sections per API call to cut AI quota usage by ~3x and speed up multi-page PDFs
+    for (batch_idx, chunk) in tasks.chunks(3).enumerate() {
+        if quota_exhausted {
+            break;
+        }
+        let batch_start = processed + 1;
+        let batch_end = (processed + chunk.len()).min(total);
+        let pct = (22 + (batch_end * 56) / total).min(78) as u8;
+        let ticker_titles: Vec<&str> = chunk.iter().map(|(_, h, _, _, _)| h.as_str()).collect();
         emit_stage_progress(
             on_frame,
-            &format!("local-ev-ai-{idx}"),
+            &format!("local-ev-ai-batch-{batch_idx}"),
             5,
             pct,
             &format!(
-                "The Scholar ({provider_label}) is summarizing concept {} of {}…",
-                idx + 1,
-                total
+                "The Scholar ({provider_label}) is summarizing concepts {batch_start}–{batch_end} of {total}…"
             ),
-            &format!(
-                "Distilling \"{heading}\" (pp. {}-{})",
-                page_span[0], page_span[1]
-            ),
+            &format!("Distilling {}", ticker_titles.join(" · ")),
             world_id,
             seed_display,
         );
 
-        let req_body = serde_json::json!({
-            "mode": "summarize",
-            "heading": heading,
-            "excerpt": excerpt,
-            "page_start": page_span[0],
-            "page_end": page_span[1],
-            "language": lang,
+        let batch_lang = chunk
+            .first()
+            .map(|(_, _, _, _, l)| l.as_str())
+            .unwrap_or("en");
+        let sections_json: Vec<serde_json::Value> = chunk
+            .iter()
+            .map(|(ku_id, heading, excerpt, page_span, _)| {
+                serde_json::json!({
+                    "id": ku_id,
+                    "heading": heading,
+                    "excerpt": excerpt,
+                    "page_start": page_span[0],
+                    "page_end": page_span[1],
+                })
+            })
+            .collect();
+
+        let batch_body = serde_json::json!({
+            "mode": "summarize_batch",
+            "language": batch_lang,
+            "sections": sections_json,
         });
 
-        let mut resp_opt = None;
-        for attempt in 0..2 {
-            resp_opt = match gloo_net::http::Request::post("/api/ai/summarize").json(&req_body) {
-                Ok(req) => match req.send().await {
-                    Ok(resp) if resp.ok() => resp.json::<AiSummarizeEnvelope>().await.ok(),
-                    _ => None,
-                },
-                Err(_) => None,
-            };
-            if resp_opt
-                .as_ref()
-                .is_some_and(|e| e.ok && e.result.is_some())
-            {
-                break;
-            }
-            if attempt == 0 {
-                yield_briefly_ms(400).await;
+        let mut applied_ids: HashSet<String> = HashSet::new();
+        if let Ok(req) = gloo_net::http::Request::post("/api/ai/summarize").json(&batch_body) {
+            if let Ok(resp) = req.send().await {
+                if resp.status() == 429 || resp.status() == 503 {
+                    quota_exhausted = true;
+                } else if resp.ok() {
+                    if let Ok(env) = resp.json::<AiBatchEnvelope>().await {
+                        if env.ok {
+                            for (i, item) in env.results.into_iter().enumerate() {
+                                let matched = chunk
+                                    .iter()
+                                    .find(|(kid, _, _, _, _)| kid == &item.id)
+                                    .or_else(|| chunk.get(i));
+                                if let Some((ku_id, _, _, page_span, _)) = matched {
+                                    apply_ai_result_to_ku(
+                                        world_id,
+                                        ku_id,
+                                        *page_span,
+                                        item.section,
+                                    );
+                                    applied_ids.insert(ku_id.clone());
+                                    updated_any = true;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
-        if let Some(env) = resp_opt.filter(|e| e.ok) {
-            if let Some(ai) = env.result {
-                apply_ai_result_to_ku(world_id, &ku_id, page_span, ai);
-                updated_any = true;
+        // Single-section fallback only for sections missed by the batch call (if quota remains)
+        if !quota_exhausted {
+            for (ku_id, heading, excerpt, page_span, lang) in chunk {
+                if applied_ids.contains(ku_id) {
+                    continue;
+                }
+                let req_body = serde_json::json!({
+                    "mode": "summarize",
+                    "heading": heading,
+                    "excerpt": excerpt,
+                    "page_start": page_span[0],
+                    "page_end": page_span[1],
+                    "language": lang,
+                });
+                if let Ok(req) = gloo_net::http::Request::post("/api/ai/summarize").json(&req_body)
+                {
+                    if let Ok(resp) = req.send().await {
+                        if resp.status() == 429 || resp.status() == 503 {
+                            quota_exhausted = true;
+                            break;
+                        }
+                        if resp.ok() {
+                            if let Ok(env) = resp.json::<AiSummarizeEnvelope>().await {
+                                if env.ok {
+                                    if let Some(ai) = env.result {
+                                        apply_ai_result_to_ku(world_id, ku_id, *page_span, ai);
+                                        updated_any = true;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
+
+        processed = batch_end;
     }
 
     if updated_any {
+        with_store(|s| {
+            if let Some(w) = s.worlds.get_mut(world_id) {
+                w.ai_enriched = true;
+            }
+        });
         rebuild_world_chests_and_guardian(world_id);
     }
 }
@@ -1819,10 +1904,18 @@ fn build_local_world(
         kus: ku_placements,
     });
 
+    // Pre-clean every section excerpt BEFORE extracting sentences/distractors so repeating
+    // headers, worksheet blanks, and metadata never leak into local summaries or quizzes.
+    let cleaned_excerpts: Vec<String> = raw_ku_specs
+        .iter()
+        .map(|(_, _, s)| clean_educational_excerpt(&s.cleaned_text))
+        .collect();
+
     // Collect global distractor phrases from across the PDF so quizzes are grounded and varied
     let all_snippets: Vec<String> = raw_ku_specs
         .iter()
-        .map(|(_, _, s)| extract_key_sentence(&s.cleaned_text, &s.heading_title))
+        .enumerate()
+        .map(|(i, (_, _, s))| extract_key_sentence(&cleaned_excerpts[i], &s.heading_title))
         .collect();
 
     let mut kus = HashMap::new();
@@ -1838,7 +1931,8 @@ fn build_local_world(
             .get(*region_index)
             .map(|r| r.id.clone())
             .unwrap_or_else(|| "region_0".to_string());
-        let sentences = split_sentences(&sec.cleaned_text);
+        let excerpt_clipped = cleaned_excerpts[idx].clone();
+        let sentences = split_sentences(&excerpt_clipped);
         let lead = sentences
             .first()
             .cloned()
@@ -1954,7 +2048,6 @@ fn build_local_world(
             mindmap_available,
             ai_disclosure: AI_DISCLOSURE_TEXT.to_string(),
         };
-        let excerpt_clipped = clean_educational_excerpt(&sec.cleaned_text);
         section_excerpts.insert(ku_id.clone(), excerpt_clipped);
         kus.insert(ku_id.clone(), ku_dto);
     }
@@ -2028,6 +2121,7 @@ fn build_local_world(
         manifest,
         chunks_by_region: HashMap::new(),
         section_excerpts,
+        ai_enriched: false,
         kus,
         mindmaps,
         quizzes,
@@ -2321,10 +2415,55 @@ fn filter_trivial_date_questions_in_place(items: &mut Vec<QuizItemDto>) {
     }
 }
 
+fn truncate_at_word_boundary(s: &str, max_chars: usize) -> String {
+    let trimmed = s.trim();
+    if trimmed.chars().count() <= max_chars {
+        return trimmed.to_string();
+    }
+    let prefix: String = trimmed.chars().take(max_chars).collect();
+    if let Some(last_space) = prefix.rfind(char::is_whitespace) {
+        let cut = prefix[..last_space].trim_end_matches([',', ';', ':', '-', '—', '–']);
+        if cut.len() >= max_chars / 2 {
+            return format!("{cut}…");
+        }
+    }
+    format!("{}…", prefix.trim_end())
+}
+
+fn is_mostly_all_caps_banner(s: &str) -> bool {
+    let alpha: Vec<char> = s.chars().filter(|c| c.is_alphabetic()).collect();
+    if alpha.len() < 5 {
+        return false;
+    }
+    let upper = alpha.iter().filter(|c| c.is_uppercase()).count();
+    upper * 10 >= alpha.len() * 8
+}
+
 fn clean_educational_excerpt(raw: &str) -> String {
     let mut kept = Vec::new();
     for line in raw.lines() {
-        let trimmed = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        // Strip worksheet underscore blanks and collapse whitespace
+        let no_underscores = line.replace("____", " ");
+        let tokens: Vec<&str> = no_underscores.split_whitespace().collect();
+        if tokens.is_empty() {
+            continue;
+        }
+        // Repair lopdf font-encoded bullet artifacts (`Study 001 Plan 001 Write`)
+        let zero_one_count = tokens.iter().filter(|&&t| t == "001").count();
+        let mut repaired = Vec::with_capacity(tokens.len());
+        for (i, &tok) in tokens.iter().enumerate() {
+            if tok == "001" {
+                let prev_alpha = i > 0 && tokens[i - 1].chars().any(char::is_alphabetic);
+                let next_alpha =
+                    i + 1 < tokens.len() && tokens[i + 1].chars().any(char::is_alphabetic);
+                if zero_one_count >= 2 || (prev_alpha && next_alpha) {
+                    repaired.push("•");
+                    continue;
+                }
+            }
+            repaired.push(tok);
+        }
+        let trimmed = repaired.join(" ");
         if trimmed.is_empty() {
             continue;
         }
@@ -2340,6 +2479,9 @@ fn clean_educational_excerpt(raw: &str) -> String {
             || lower.starts_with("professor:")
             || lower.starts_with("page ")
             || lower.starts_with("slide ")
+            || lower == "name:"
+            || lower == "class:"
+            || (lower.starts_with("name:") && lower.contains("class:"))
             || lower.contains("copyright")
             || lower.contains("all rights reserved")
             || lower.contains("©");
@@ -2366,8 +2508,11 @@ fn is_boilerplate_sentence(s: &str) -> bool {
         || lower.contains("doi:")
         || lower.contains("table of contents")
         || lower.contains("....")
+        || lower.contains("____")
         || lower.contains("©")
         || lower.starts_with("date:")
+        || lower.starts_with("name:")
+        || lower.starts_with("class:")
         || lower.starts_with("prepared by")
         || lower.starts_with("submitted by")
         || lower.starts_with("instructor:")
@@ -2376,6 +2521,7 @@ fn is_boilerplate_sentence(s: &str) -> bool {
         || lower.starts_with("figure ")
         || lower.starts_with("fig. ")
         || is_date_like_option(s)
+        || is_mostly_all_caps_banner(s)
     {
         return true;
     }
@@ -2396,19 +2542,22 @@ fn split_sentences(text: &str) -> Vec<String> {
         if matches!(ch, '.' | '!' | '?' | '؟' | '\n') {
             let trimmed = current.split_whitespace().collect::<Vec<_>>().join(" ");
             if trimmed.len() >= 24 {
-                raw_sentences.push(trimmed.chars().take(240).collect());
+                raw_sentences.push(truncate_at_word_boundary(&trimmed, 240));
             }
             current.clear();
         }
     }
     let rem = current.split_whitespace().collect::<Vec<_>>().join(" ");
     if !rem.is_empty() && rem.len() >= 24 {
-        raw_sentences.push(rem.chars().take(240).collect());
+        raw_sentences.push(truncate_at_word_boundary(&rem, 240));
     }
 
     // Score sentences by substantive keyword frequency so main-idea sentences outrank metadata
     let mut freq: HashMap<String, usize> = HashMap::new();
     for sent in &raw_sentences {
+        if is_boilerplate_sentence(sent) {
+            continue;
+        }
         for word in sent.split_whitespace() {
             let w: String = word
                 .chars()
@@ -2439,10 +2588,13 @@ fn split_sentences(text: &str) -> Vec<String> {
                     }
                 }
             }
-            // Prefer clear explanatory sentences (8-35 words)
+            // Prefer clear complete explanatory sentences (8-35 words ending with punctuation)
             let wc = s.split_whitespace().count();
             if (8..=35).contains(&wc) {
                 score += 6;
+            }
+            if s.ends_with('.') || s.ends_with('!') || s.ends_with('?') || s.ends_with('؟') {
+                score += 5;
             }
             (idx, score, s)
         })
@@ -2459,7 +2611,7 @@ fn split_sentences(text: &str) -> Vec<String> {
     let mut out: Vec<String> = top.into_iter().map(|(_, s)| s).collect();
 
     if out.is_empty() && !rem.is_empty() {
-        out.push(rem.chars().take(240).collect());
+        out.push(truncate_at_word_boundary(&rem, 240));
     }
     out
 }
@@ -2500,7 +2652,7 @@ fn build_grade_8_summary(
 }
 
 fn build_grade_5_summary(heading: &str, lead: &str, is_arabic: bool) -> String {
-    let short: String = lead.chars().take(160).collect();
+    let short = truncate_at_word_boundary(lead, 160);
     if is_arabic {
         format!("ببساطة حول «{}»: {}", heading, short)
     } else {
@@ -2512,7 +2664,7 @@ fn build_grade_5_summary(heading: &str, lead: &str, is_arabic: bool) -> String {
 }
 
 fn build_eli5_summary(heading: &str, lead: &str, is_arabic: bool) -> String {
-    let short: String = lead.chars().take(120).collect();
+    let short = truncate_at_word_boundary(lead, 120);
     if is_arabic {
         format!("فكرة «{}» السريعة: {}", heading, short)
     } else {
@@ -2532,13 +2684,13 @@ fn build_ku_quiz_items(
     is_arabic: bool,
 ) -> Vec<QuizItemDto> {
     let title = clean_heading(heading, self_idx + 1);
-    let correct_text: String = lead.chars().take(130).collect();
+    let correct_text = truncate_at_word_boundary(lead, 130);
 
     let mut distractors: Vec<String> = all_snippets
         .iter()
         .enumerate()
         .filter(|(i, s)| *i != self_idx && !s.is_empty() && s.as_str() != lead)
-        .map(|(_, s)| s.chars().take(130).collect())
+        .map(|(_, s)| truncate_at_word_boundary(s, 130))
         .take(3)
         .collect();
 
@@ -2614,7 +2766,7 @@ fn build_ku_quiz_items(
     }];
 
     if !second.is_empty() {
-        let second_short: String = second.chars().take(130).collect();
+        let second_short = truncate_at_word_boundary(second, 130);
         let pos2 = (self_idx + 1) % 4;
         let mut opts2 = Vec::with_capacity(4);
         let mut expl2 = Vec::with_capacity(4);

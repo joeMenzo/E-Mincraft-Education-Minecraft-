@@ -1,6 +1,12 @@
 // Stateless Vercel Serverless Function for E-Minecraft AI summarization & Librarian Q&A.
-// Uses OpenAI (ChatGPT `gpt-4o-mini`) if `OPENAI_API_KEY` is set, or Gemini if `GEMINI_API_KEY` /
-// `GOOGLE_API_KEY` is set in Vercel Environment Variables. Zero npm dependencies (Node 20+ fetch).
+// Uses OpenAI (ChatGPT `gpt-4o-mini`) if `OPENAI_API_KEY` is set, or Google AI Studio
+// (Gemini Flash + massive free-tier Gemma 3 failover) if `GEMINI_API_KEY` / `GOOGLE_API_KEY`
+// is set in Vercel Environment Variables. Zero npm dependencies (Node 20+ fetch).
+
+// Per-warm-instance cooldown map so a model that just returned HTTP 429 is skipped immediately
+// instead of burning timeout budget on subsequent requests.
+const modelCooldownUntil = new Map();
+const COOLDOWN_MS = 90_000;
 
 function detectArabic(text) {
   let ar = 0;
@@ -23,23 +29,65 @@ function detectArabic(text) {
   return ar >= 6 && ar * 5 >= Math.max(alpha, 1);
 }
 
+function cleanExcerptForAi(raw, maxChars = 4200) {
+  const cleanedLines = String(raw || '')
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\uFFFD]/g, ' ')
+    // Repair lopdf font-encoded bullet glyphs like "Study 001 Plan 001 Write"
+    .replace(/(?<=[A-Za-z])\s+001\s+(?=[A-Za-z])/g, ' • ')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/_{4,}/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter((line) => {
+      if (!line) return false;
+      const lower = line.toLowerCase();
+      if (lower === 'name:' || lower === 'class:' || /^name:\s*class:?$/i.test(lower)) {
+        return false;
+      }
+      return true;
+    });
+  return cleanedLines.join('\n').slice(0, maxChars);
+}
+
 function parseLenientJson(raw) {
   const trimmed = String(raw || '').trim();
-  try {
-    return JSON.parse(trimmed);
-  } catch (_) {}
+  const tryParse = (s) => {
+    try {
+      return JSON.parse(s);
+    } catch (_) {
+      // Repair common LLM trailing commas before ] or }
+      try {
+        return JSON.parse(s.replace(/,\s*([}\]])/g, '$1'));
+      } catch (__) {
+        return null;
+      }
+    }
+  };
+
+  let parsed = tryParse(trimmed);
+  if (parsed !== null) return parsed;
+
   const stripped = trimmed
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
-  try {
-    return JSON.parse(stripped);
-  } catch (_) {}
-  const start = stripped.indexOf('{');
-  const end = stripped.lastIndexOf('}');
-  if (start >= 0 && end > start) {
-    return JSON.parse(stripped.slice(start, end + 1));
+  parsed = tryParse(stripped);
+  if (parsed !== null) return parsed;
+
+  // Try balanced outer `{ ... }`
+  const objStart = stripped.indexOf('{');
+  const objEnd = stripped.lastIndexOf('}');
+  if (objStart >= 0 && objEnd > objStart) {
+    parsed = tryParse(stripped.slice(objStart, objEnd + 1));
+    if (parsed !== null) return parsed;
   }
+
+  // Try outer `[ ... ]`
+  const arrStart = stripped.indexOf('[');
+  const arrEnd = stripped.lastIndexOf(']');
+  if (arrStart >= 0 && arrEnd > arrStart) {
+    parsed = tryParse(stripped.slice(arrStart, arrEnd + 1));
+    if (parsed !== null) return parsed;
+  }
+
   throw new Error('Failed to parse LLM JSON output');
 }
 
@@ -68,7 +116,7 @@ function getProviderConfig() {
   return null;
 }
 
-async function callOpenAiJson(cfg, systemPrompt, userPrompt) {
+async function callOpenAiJson(cfg, systemPrompt, userPrompt, maxTokens = 2048) {
   const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
     method: 'POST',
     headers: {
@@ -77,7 +125,8 @@ async function callOpenAiJson(cfg, systemPrompt, userPrompt) {
     },
     body: JSON.stringify({
       model: cfg.model,
-      temperature: 0.35,
+      temperature: 0.2,
+      max_tokens: maxTokens,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: systemPrompt },
@@ -87,79 +136,167 @@ async function callOpenAiJson(cfg, systemPrompt, userPrompt) {
   });
   const data = await resp.json();
   if (!resp.ok) {
-    throw new Error(`OpenAI HTTP ${resp.status}: ${JSON.stringify(data).slice(0, 240)}`);
+    const err = new Error(`OpenAI HTTP ${resp.status}: ${JSON.stringify(data).slice(0, 240)}`);
+    err.httpStatus = resp.status;
+    throw err;
   }
   const content = data?.choices?.[0]?.message?.content;
   if (!content) {
     throw new Error('OpenAI response missing content');
   }
-  return parseLenientJson(content);
+  return { data: parseLenientJson(content), model: cfg.model };
 }
 
-async function callGeminiJson(cfg, systemPrompt, userPrompt) {
-  const models = [cfg.model];
-  for (const fallback of ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-3-flash-preview']) {
-    if (!models.includes(fallback)) models.push(fallback);
+async function callGeminiJson(cfg, systemPrompt, userPrompt, maxTokens = 2400) {
+  // Ordered from fastest native-JSON Gemini Flash models -> high-RPD open Gemma 3 models
+  // (Gemma 3 on Google AI Studio has a huge separate free-tier RPD pool).
+  const candidateModels = [
+    cfg.model,
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-3-flash-preview',
+    'gemini-2.0-flash',
+    'gemini-2.0-flash-lite',
+    'gemma-3-27b-it',
+    'gemma-3-12b-it',
+    'gemma-3-4b-it',
+  ];
+  const models = [];
+  for (const m of candidateModels) {
+    if (m && !models.includes(m)) models.push(m);
   }
 
+  const now = Date.now();
+  const activeModels = models.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
+  const tryOrder = activeModels.length > 0 ? activeModels : models;
+
   let lastErr = null;
-  for (const model of models) {
+  let sawQuota = false;
+
+  for (const model of tryOrder) {
+    const isGemma = model.startsWith('gemma-');
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
     )}:generateContent`;
-      const genConfig = {
-        temperature: 0.2,
-        responseMimeType: 'application/json',
-      };
+
+    const genConfig = {
+      temperature: 0.2,
+      maxOutputTokens: maxTokens,
+    };
+    if (!isGemma) {
+      genConfig.responseMimeType = 'application/json';
       if (model.startsWith('gemini-2.5-')) {
         genConfig.thinkingConfig = { thinkingBudget: 0 };
       }
+    }
+
+    const payload = isGemma
+      ? {
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `${systemPrompt}\n\nIMPORTANT: Reply with ONLY a single valid JSON object. Do not include markdown fences, commentary, or any text outside the JSON.\n\n${userPrompt}`,
+                },
+              ],
+            },
+          ],
+          generationConfig: genConfig,
+        }
+      : {
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: genConfig,
+        };
+
+    try {
       const resp = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-goog-api-key': cfg.apiKey,
         },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: genConfig,
-        }),
+        body: JSON.stringify(payload),
       });
-    const data = await resp.json();
-    if (!resp.ok) {
-      lastErr = new Error(`Gemini (${model}) HTTP ${resp.status}: ${JSON.stringify(data).slice(0, 240)}`);
+      const data = await resp.json();
+      if (!resp.ok) {
+        if (resp.status === 429) {
+          sawQuota = true;
+          modelCooldownUntil.set(model, Date.now() + COOLDOWN_MS);
+        } else if (resp.status === 404) {
+          // Model unavailable on this API key — cool down longer
+          modelCooldownUntil.set(model, Date.now() + 10 * 60_000);
+        }
+        lastErr = new Error(
+          `Gemini (${model}) HTTP ${resp.status}: ${JSON.stringify(data).slice(0, 220)}`
+        );
+        lastErr.httpStatus = resp.status;
+        continue;
+      }
+      const parts = data?.candidates?.[0]?.content?.parts || [];
+      const text = parts.map((p) => p?.text || '').join('').trim();
+      if (!text) {
+        lastErr = new Error(`Gemini (${model}) returned empty text`);
+        continue;
+      }
+      const parsed = parseLenientJson(text);
+      return { data: parsed, model };
+    } catch (err) {
+      lastErr = err instanceof Error ? err : new Error(String(err));
       continue;
     }
-    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!text) {
-      lastErr = new Error(`Gemini (${model}) returned empty text`);
-      continue;
-    }
-    return parseLenientJson(text);
   }
-  throw lastErr || new Error('Gemini request failed');
+
+  const finalErr = lastErr || new Error('Gemini request failed');
+  if (sawQuota && !finalErr.httpStatus) {
+    finalErr.httpStatus = 429;
+  }
+  throw finalErr;
 }
 
-async function callLlmJson(cfg, systemPrompt, userPrompt) {
+async function callLlmJson(cfg, systemPrompt, userPrompt, maxTokens = 2400) {
   if (cfg.provider === 'openai') {
-    return callOpenAiJson(cfg, systemPrompt, userPrompt);
+    return callOpenAiJson(cfg, systemPrompt, userPrompt, maxTokens);
   }
-  return callGeminiJson(cfg, systemPrompt, userPrompt);
+  return callGeminiJson(cfg, systemPrompt, userPrompt, maxTokens);
 }
 
 function buildSectionPrompts(heading, excerpt, pageStart, pageEnd, isArabic) {
   if (isArabic) {
     return {
       system:
-        'أنت معلم خبير وودود تشرح مقطعاً من ملف PDF وتصمم له 3 أسئلة فهم عالية الجودة باللغة العربية الفصحى السلسة. ركّز على الأفكار العلمية أو التعليمية الرئيسية الجوهرية في النص وتجاهل تماماً التواريخ الإدارية أو أرقام الصفحات أو أسماء المؤلفين والأساتذة أو العناوين الهامشية أو النصوص المتكررة. ممنوع منعاً باتاً كتابة أي سؤال عن تاريخ الملف أو تاريخ المحاضرة أو رقم الصفحة أو اسم المؤلف أو عنوان الغلاف — يجب أن يختبر كل سؤال فهماً حقيقياً لمفهوم أو سبب ونتيجة أو قاعدة أو تطبيق عملي من محتوى الدرس نفسه. اشرح ولخّص فقط ما ورد فعلياً في نص ملف PDF، وأعد الصياغة بأسلوبك الخاص دون نسخ 6 كلمات متتالية حرفياً. كل سؤال يجب أن يكون واضحاً ومحدداً وله 4 خيارات منطقية وموجزة (إجابة واحدة صحيحة و3 بدائل منطقية خاطئة). وزّع موضع الإجابة الصحيحة عشوائياً بين الخيارات الأربعة (0 و1 و2 و3) ولا تذكر حروف الخيارات داخل نص التفسير. أرجع JSON صالحاً فقط.',
-      user: `العنوان: ${heading}\nالصفحات: ${pageStart}–${pageEnd}\nمقتطف ملف PDF:\n"""\n${excerpt}\n"""\n\nأرجع JSON بالمفاتيح الدقيقة التالية (جميع القيم باللغة العربية الفصحى الواضحة):\n{\n  "title": "عنوان موجز وواضح من 3 إلى 6 كلمات بالعربية يعبر عن المفهوم التعليمي الرئيسي",\n  "grade_8": "شرح شيّق وواضح من 65 إلى 100 كلمة بالعربية الفصحى يلخّص الفكرة الرئيسية في هذا القسم بأسلوب مخاطبة مباشر وبصياغة جديدة",\n  "grade_5": "شرح أبسط من 45 إلى 70 كلمة بجمل عربية قصيرة وسهلة",\n  "eli5": "شرح مبسّط جداً من 30 إلى 50 كلمة يفهمه أي طالب فوراً",\n  "analogy": "تشبيه يومي ممتع يبدأ بعبارة: تخيّل الأمر مثل...",\n  "example": "مثال واقعي ملموس مبني على هذا الجزء من ملف PDF",\n  "connection_hook": "جملة مشجّعة قصيرة بالعربية لاكتشاف الجزء التالي",\n  "claims": ["حقيقة تعليمية رئيسية 1", "حقيقة تعليمية رئيسية 2", "حقيقة تعليمية رئيسية 3", "حقيقة تعليمية رئيسية 4"],\n  "questions": [\n    {\n      "question": "سؤال فهم عميق يختبر مفهوماً أو آلية أو علاقة سبب ونتيجة من محتوى الدرس (ممنوع الأسئلة عن التواريخ أو رقم الصفحة أو اسم الكاتب)؟",\n      "options": ["الخيار الأول", "الخيار الثاني", "الخيار الثالث", "الخيار الرابع"],\n      "correct_index": 2,\n      "explanations": ["لماذا هذا الخيار صحيح أو خاطئ", "لماذا هذا الخيار صحيح أو خاطئ", "لماذا هذا الخيار صحيح أو خاطئ", "لماذا هذا الخيار صحيح أو خاطئ"]\n    }\n  ]\n}\nقدم بالضبط 3 أسئلة فهم تعليمية حقيقية تختبر 3 أفكار رئيسية مختلفة من هذا القسم، مع تنويع correct_index بين 0 و1 و2 و3.`,
+        'أنت معلم خبير وودود تشرح مقطعاً من ملف PDF وتصمم له 3 أسئلة فهم عالية الجودة باللغة العربية الفصحى السلسة. ركّز على الأفكار العلمية أو التعليمية الرئيسية الجوهرية في النص وتجاهل تماماً التواريخ الإدارية أو أرقام الصفحات أو أسماء المؤلفين والمدارس أو الترويسات المتكررة في أعلى وأسفل الصفحات. ممنوع منعاً باتاً كتابة أي سؤال عن تاريخ الملف أو رقم الصفحة أو اسم المدرسة أو الترويسة — يجب أن يختبر كل سؤال فهماً حقيقياً لمفهوم أو سبب ونتيجة أو مقارنة أو قاعدة أو تطبيق عملي من محتوى الدرس نفسه. اشرح ولخّص فقط ما ورد فعلياً في نص ملف PDF، وأعد الصياغة بأسلوبك الخاص. كل سؤال يجب أن يكون واضحاً ومحدداً وله 4 خيارات منطقية وموجزة (إجابة واحدة صحيحة 100% و3 بدائل منطقية خاطئة). وزّع موضع الإجابة الصحيحة عشوائياً بين الخيارات الأربعة (0 و1 و2 و3) ولا تذكر حروف الخيارات داخل نص التفسير. أرجع JSON صالحاً فقط.',
+      user: `العنوان: ${heading}\nالصفحات: ${pageStart}–${pageEnd}\nمقتطف ملف PDF:\n"""\n${excerpt}\n"""\n\nأرجع JSON بالمفاتيح الدقيقة التالية (جميع القيم باللغة العربية الفصحى الواضحة):\n{\n  "title": "عنوان موجز وواضح من 3 إلى 6 كلمات بالعربية يعبر عن المفهوم التعليمي الرئيسي",\n  "grade_8": "شرح شيّق وواضح من 65 إلى 100 كلمة بالعربية الفصحى يلخّص الفكرة الرئيسية في هذا القسم بأسلوب مخاطبة مباشر وبصياغة جديدة",\n  "grade_5": "شرح أبسط من 45 إلى 70 كلمة بجمل عربية قصيرة وسهلة",\n  "eli5": "شرح مبسّط جداً من 30 إلى 50 كلمة يفهمه أي طالب فوراً",\n  "analogy": "تشبيه يومي ممتع يبدأ بعبارة: تخيّل الأمر مثل...",\n  "example": "مثال واقعي ملموس مبني على هذا الجزء من ملف PDF",\n  "connection_hook": "جملة مشجّعة قصيرة بالعربية لاكتشاف الجزء التالي",\n  "claims": ["حقيقة تعليمية رئيسية 1", "حقيقة تعليمية رئيسية 2", "حقيقة تعليمية رئيسية 3", "حقيقة تعليمية رئيسية 4"],\n  "questions": [\n    {\n      "question": "سؤال فهم عميق يختبر مفهوماً أو آلية أو مقارنة أو علاقة سبب ونتيجة من محتوى الدرس؟",\n      "options": ["الخيار الأول", "الخيار الثاني", "الخيار الثالث", "الخيار الرابع"],\n      "correct_index": 2,\n      "explanations": ["لماذا هذا الخيار صحيح أو خاطئ", "لماذا هذا الخيار صحيح أو خاطئ", "لماذا هذا الخيار صحيح أو خاطئ", "لماذا هذا الخيار صحيح أو خاطئ"]\n    }\n  ]\n}\nقدم بالضبط 3 أسئلة فهم تعليمية حقيقية تختبر 3 أفكار رئيسية مختلفة من هذا القسم، مع تنويع correct_index بين 0 و1 و2 و3.`,
     };
   }
   return {
     system:
-      "You are a brilliant, friendly tutor explaining a PDF section AND writing 3 high-quality multiple-choice comprehension questions in one unified JSON response. Focus strictly on the CORE educational concepts, mechanisms, definitions, cause-and-effect, and takeaways taught in the PDF excerpt — completely ignore document dates, lecture/slide dates, copyright years, page/slide numbers, author/professor/university names, course codes, or formatting metadata. NEVER write a question asking about a date, timestamp, deadline, document publication date, page number, slide number, author name, or file title — every single question MUST test real conceptual understanding (how something works, why it happens, what distinguishes two concepts, or how to apply a rule). Teach ONLY what is actually in the PDF excerpt in crystal-clear, natural English. Never copy 6+ consecutive words verbatim from the PDF. Every question must test a DIFFERENT core idea from this section with 4 realistic, concise options where EXACTLY ONE option (options[correct_index]) is 100% factually correct per the PDF and the other 3 options are clearly incorrect (never ambiguous or overlapping, never 'All of the above'). Double-check that correct_index points to the exact right option string before responding. Vary correct_index across 0, 1, 2, and 3 and NEVER mention option letters (A/B/C/D) inside explanation strings. Return ONLY valid JSON.",
-    user: `Section Heading: ${heading}\nPages: ${pageStart}–${pageEnd}\nPDF Excerpt:\n"""\n${excerpt}\n"""\n\nReturn JSON with exact keys:\n{\n  "title": "Crisp 3-6 word topic title capturing the main educational concept",\n  "grade_8": "Clear, engaging 70-100 word explanation directly teaching the main concepts of this PDF section (address the learner with 'you', use fresh wording, max 110 words)",\n  "grade_5": "Simpler 50-75 word explanation using short, everyday sentences",\n  "eli5": "Super simple 35-55 word explanation anyone can grasp immediately",\n  "analogy": "One vivid everyday analogy starting with 'Think of it like...'",\n  "example": "One concrete real-world example grounded in this PDF section",\n  "connection_hook": "One short encouraging sentence about what to discover next",\n  "claims": [\n    "Clear 1-sentence core takeaway #1",\n    "Clear 1-sentence core takeaway #2",\n    "Clear 1-sentence core takeaway #3",\n    "Clear 1-sentence core takeaway #4"\n  ],\n  "questions": [\n    {\n      "question": "Conceptual comprehension question testing understanding/cause-and-effect/application (NEVER about dates, page numbers, or author metadata)?",\n      "options": ["Choice 1", "Choice 2", "Choice 3", "Choice 4"],\n      "correct_index": 2,\n      "explanations": ["Why this choice is right/wrong", "Why this choice is right/wrong", "Why this choice is right/wrong", "Why this choice is right/wrong"]\n    }\n  ]\n}\nProvide exactly 3 DISTINCT conceptual questions testing 3 DIFFERENT main ideas from this section (no date/metadata trivia), varying correct_index across 0, 1, 2, and 3.`,
+      "You are a brilliant, friendly tutor explaining a PDF section AND writing 3 high-quality multiple-choice comprehension questions in one unified JSON response. Focus strictly on the CORE educational concepts, definitions, comparisons, causes/effects, examples, and takeaways taught in the PDF excerpt — completely ignore repeating page headers/footers, school names, document dates, page numbers, author names, worksheet blanks, or formatting metadata. NEVER write a question asking about a date, page number, author/school name, or file title — every single question MUST test real conceptual understanding from the actual lesson content. Teach ONLY what is actually in the PDF excerpt in crystal-clear, natural English. Never copy 6+ consecutive words verbatim from the PDF. Every question must test a DIFFERENT core idea from this section with 4 realistic, concise options where EXACTLY ONE option (options[correct_index]) is 100% factually correct per the PDF and the other 3 options are clearly incorrect (never ambiguous or overlapping, never 'All of the above'). Double-check that correct_index points to the exact right option string before responding. Vary correct_index across 0, 1, 2, and 3 and NEVER mention option letters (A/B/C/D) inside explanation strings. Return ONLY valid JSON.",
+    user: `Section Heading: ${heading}\nPages: ${pageStart}–${pageEnd}\nPDF Excerpt:\n"""\n${excerpt}\n"""\n\nReturn JSON with exact keys:\n{\n  "title": "Crisp 3-6 word topic title capturing the main educational concept",\n  "grade_8": "Clear, engaging 70-100 word explanation directly teaching the main concepts of this PDF section (address the learner with 'you', use fresh wording, max 110 words)",\n  "grade_5": "Simpler 50-75 word explanation using short, everyday sentences",\n  "eli5": "Super simple 35-55 word explanation anyone can grasp immediately",\n  "analogy": "One vivid everyday analogy starting with 'Think of it like...'",\n  "example": "One concrete real-world example grounded in this PDF section",\n  "connection_hook": "One short encouraging sentence about what to discover next",\n  "claims": [\n    "Clear 1-sentence core takeaway #1",\n    "Clear 1-sentence core takeaway #2",\n    "Clear 1-sentence core takeaway #3",\n    "Clear 1-sentence core takeaway #4"\n  ],\n  "questions": [\n    {\n      "question": "Conceptual comprehension question testing understanding/cause-and-effect/comparison/application (NEVER about dates, headers, page numbers, or metadata)?",\n      "options": ["Choice 1", "Choice 2", "Choice 3", "Choice 4"],\n      "correct_index": 2,\n      "explanations": ["Why this choice is right/wrong", "Why this choice is right/wrong", "Why this choice is right/wrong", "Why this choice is right/wrong"]\n    }\n  ]\n}\nProvide exactly 3 DISTINCT conceptual questions testing 3 DIFFERENT main ideas from this section (no date/metadata trivia), varying correct_index across 0, 1, 2, and 3.`,
+  };
+}
+
+function buildBatchPrompts(sections, isArabic) {
+  const blocks = sections
+    .map(
+      (s, i) =>
+        `=== SECTION ${i + 1} (id: "${s.id}", heading: "${s.heading}", pages: ${s.page_start}-${s.page_end}) ===\n${s.excerpt}`
+    )
+    .join('\n\n');
+
+  if (isArabic) {
+    return {
+      system:
+        'أنت معلم خبير وودود تلخّص عدة أقسام من ملف PDF وتصمم لكل قسم 3 أسئلة فهم عالية الجودة باللغة العربية الفصحى السلسة في استجابة JSON واحدة. تجاهل تماماً الترويسات المتكررة وأرقام الصفحات والتواريخ الإدارية وأسماء المدارس أو المؤلفين. كل سؤال يجب أن يختبر فهماً حقيقياً لمحتوى الدرس نفسه وله 4 خيارات واضحة (خيار واحد صحيح 100% فقط) مع تنويع correct_index بين 0 و1 و2 و3 وعدم ذكر حروف الخيارات في التفسيرات. أرجع JSON صالحاً فقط.',
+      user: `${blocks}\n\nأرجع JSON بالشكل الدقيق التالي مع عنصر واحد لكل قسم بنفس قيمة "id":\n{\n  "sections": [\n    {\n      "id": "نفس معرف القسم",\n      "title": "عنوان موجز من 3 إلى 6 كلمات يعبر عن موضوع القسم",\n      "grade_8": "شرح واضح من 60 إلى 95 كلمة يلخص الأفكار الرئيسية للقسم",\n      "grade_5": "شرح أبسط من 40 إلى 65 كلمة",\n      "eli5": "شرح سريع ومبسط جداً من 25 إلى 45 كلمة",\n      "analogy": "تشبيه يومي يبدأ بعبارة: تخيّل الأمر مثل...",\n      "example": "مثال ملموس من هذا القسم",\n      "connection_hook": "جملة قصيرة مشجعة للجزء التالي",\n      "claims": ["فكرة رئيسية 1", "فكرة رئيسية 2", "فكرة رئيسية 3"],\n      "questions": [\n        {\n          "question": "سؤال فهم حقيقي من محتوى هذا القسم؟",\n          "options": ["خيار 1", "خيار 2", "خيار 3", "خيار 4"],\n          "correct_index": 1,\n          "explanations": ["تفسير 1", "تفسير 2", "تفسير 3", "تفسير 4"]\n        }\n      ]\n    }\n  ]\n}\nأضف بالضبط 3 أسئلة فهم مختلفة لكل قسم (بدون أسئلة عن التواريخ أو الترويسات).`,
+    };
+  }
+
+  return {
+    system:
+      "You are a brilliant, friendly tutor summarizing multiple PDF sections AND writing 3 high-quality multiple-choice comprehension questions for EACH section in one unified JSON response. Focus strictly on the CORE educational concepts, definitions, comparisons, causes/effects, and examples taught in each section — completely ignore repeating page headers/footers, school names, document dates, page numbers, worksheet blanks, or formatting metadata. NEVER ask about dates, page numbers, headers, or metadata. Every question must test a DIFFERENT real idea from that section with 4 concise options where EXACTLY ONE option (options[correct_index]) is 100% factually correct per the PDF and the other 3 are clearly incorrect. Double-check that correct_index matches the right option string. Vary correct_index across 0, 1, 2, and 3 and NEVER mention option letters (A/B/C/D) in explanations. Return ONLY valid JSON.",
+    user: `${blocks}\n\nReturn a single JSON object with exact shape (one entry per section, keeping the exact "id"):\n{\n  "sections": [\n    {\n      "id": "exact section id",\n      "title": "Crisp 3-6 word topic title for this section",\n      "grade_8": "Clear, engaging 60-95 word explanation teaching the main concepts of this section (use 'you', fresh wording)",\n      "grade_5": "Simpler 40-65 word explanation in short sentences",\n      "eli5": "Super simple 25-45 word explanation anyone can grasp immediately",\n      "analogy": "One vivid analogy starting with 'Think of it like...'",\n      "example": "One concrete real-world example grounded in this section",\n      "connection_hook": "One short encouraging sentence about what comes next",\n      "claims": ["Key takeaway 1", "Key takeaway 2", "Key takeaway 3"],\n      "questions": [\n        {\n          "question": "Conceptual question testing real understanding of this section?",\n          "options": ["Choice 1", "Choice 2", "Choice 3", "Choice 4"],\n          "correct_index": 1,\n          "explanations": ["Why right/wrong", "Why right/wrong", "Why right/wrong", "Why right/wrong"]\n        }\n      ]\n    }\n  ]\n}\nProvide exactly 3 DISTINCT conceptual questions per section (no date/header/metadata trivia), varying correct_index across 0, 1, 2, and 3.`,
   };
 }
 
@@ -192,14 +329,15 @@ function isTrivialDateOrMetadataQuestion(q) {
   if (trivialPatterns.some((re) => re.test(text))) {
     return true;
   }
-  // Also reject questions whose 4 options are mostly raw calendar dates or standalone 4-digit years
   if (Array.isArray(q.options) && q.options.length === 4) {
     const dateLikeCount = q.options.filter((opt) => {
       const s = String(opt || '').trim();
       return (
         /^(19|20)\d{2}$/.test(s) ||
         /^\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}$/.test(s) ||
-        /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(,?\s+\d{4})?$/i.test(s) ||
+        /^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(,?\s+\d{4})?$/i.test(
+          s
+        ) ||
         /^\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(\s+\d{4})?$/i.test(s)
       );
     }).length;
@@ -214,7 +352,6 @@ function shuffleQuizQuestions(questions) {
   if (!Array.isArray(questions)) return questions;
   const filtered = questions.filter((q) => !isTrivialDateOrMetadataQuestion(q));
   const pool = filtered.length > 0 ? filtered : questions;
-  // Create a shuffled bag of target slots [0,1,2,3] so every 3-question set spreads across A/B/C/D
   const slotBag = [0, 1, 2, 3];
   for (let i = slotBag.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -225,9 +362,10 @@ function shuffleQuizQuestions(questions) {
     const origCorrect = Number(q.correct_index);
     if (!Number.isInteger(origCorrect) || origCorrect < 0 || origCorrect >= 4) return q;
 
-    const expls = Array.isArray(q.explanations) && q.explanations.length === 4
-      ? q.explanations
-      : q.options.map((_, i) => (i === origCorrect ? 'Correct!' : 'Not quite.'));
+    const expls =
+      Array.isArray(q.explanations) && q.explanations.length === 4
+        ? q.explanations
+        : q.options.map((_, i) => (i === origCorrect ? 'Correct!' : 'Not quite.'));
 
     const correctPair = { opt: q.options[origCorrect], expl: expls[origCorrect] };
     const distractors = [];
@@ -294,19 +432,66 @@ module.exports = async function handler(req, res) {
 
     if (mode === 'ask') {
       const title = String(body.title || 'This Concept').slice(0, 120);
-      const excerpt = String(body.excerpt || '').slice(0, 4200);
+      const excerpt = cleanExcerptForAi(body.excerpt || '', 4200);
       const question = String(body.question || '').slice(0, 400);
       const isArabic = detectArabic(question) || detectArabic(excerpt);
       const sys = isArabic
         ? 'أنت أمين مكتبة تعليمي تجيب بدقة واختصار بالعربية الفصحى استناداً فقط إلى مقتطف ملف PDF المقدم. أرجع JSON يحتوي على {"answer":"...","refused":false}.'
         : 'You are a helpful study librarian answering questions strictly from the provided PDF excerpt in 2-4 clear sentences. If the excerpt does not cover the question, politely say so and set refused: true. Return ONLY JSON: {"answer":"...","refused":false}.';
       const usr = `Topic: ${title}\nPDF Excerpt:\n"""\n${excerpt}\n"""\nLearner Question: ${question}`;
-      const result = await callLlmJson(cfg, sys, usr);
-      return res.status(200).json({ ok: true, provider: cfg.provider, result });
+      const { data: result, model } = await callLlmJson(cfg, sys, usr, 800);
+      return res.status(200).json({ ok: true, provider: cfg.provider, model, result });
+    }
+
+    if (mode === 'summarize_batch') {
+      const rawSections = Array.isArray(body.sections) ? body.sections.slice(0, 3) : [];
+      const sections = rawSections
+        .map((s, idx) => ({
+          id: String(s?.id || `sec_${idx}`),
+          heading: String(s?.heading || 'Study Section').slice(0, 120),
+          excerpt: cleanExcerptForAi(s?.excerpt || '', 2800),
+          page_start: Number(s?.page_start) || 1,
+          page_end: Number(s?.page_end) || Number(s?.page_start) || 1,
+        }))
+        .filter((s) => s.excerpt.length >= 30);
+
+      if (sections.length === 0) {
+        return res.status(400).json({ ok: false, error: 'Missing sections' });
+      }
+
+      const combinedSample = sections.map((s) => s.excerpt).join('\n');
+      const isArabic = body.language === 'ar' || detectArabic(combinedSample);
+      const { system, user } = buildBatchPrompts(sections, isArabic);
+      const { data: rawOut, model } = await callLlmJson(cfg, system, user, 4096);
+      const outArr = Array.isArray(rawOut)
+        ? rawOut
+        : Array.isArray(rawOut?.sections)
+        ? rawOut.sections
+        : Array.isArray(rawOut?.results)
+        ? rawOut.results
+        : [];
+
+      const results = outArr
+        .filter((item) => item && typeof item === 'object')
+        .map((item, idx) => {
+          const fallbackId = sections[idx]?.id || `sec_${idx}`;
+          const cloned = { ...item, id: String(item.id || fallbackId) };
+          if (Array.isArray(cloned.questions)) {
+            cloned.questions = shuffleQuizQuestions(cloned.questions);
+          }
+          return cloned;
+        });
+
+      return res.status(200).json({
+        ok: true,
+        provider: cfg.provider,
+        model,
+        results,
+      });
     }
 
     const heading = String(body.heading || 'Study Section').slice(0, 120);
-    const excerpt = String(body.excerpt || '').trim().slice(0, 4200);
+    const excerpt = cleanExcerptForAi(body.excerpt || '', 4200);
     const pageStart = Number(body.page_start) || 1;
     const pageEnd = Number(body.page_end) || pageStart;
 
@@ -316,7 +501,7 @@ module.exports = async function handler(req, res) {
 
     const isArabic = body.language === 'ar' || detectArabic(excerpt) || detectArabic(heading);
     const { system, user } = buildSectionPrompts(heading, excerpt, pageStart, pageEnd, isArabic);
-    const result = await callLlmJson(cfg, system, user);
+    const { data: result, model } = await callLlmJson(cfg, system, user, 2400);
     if (result && Array.isArray(result.questions)) {
       result.questions = shuffleQuizQuestions(result.questions);
     }
@@ -324,11 +509,12 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       provider: cfg.provider,
-      model: cfg.model,
+      model,
       result,
     });
   } catch (err) {
-    return res.status(502).json({
+    const status = err && typeof err.httpStatus === 'number' && err.httpStatus === 429 ? 429 : 502;
+    return res.status(status).json({
       ok: false,
       error: err instanceof Error ? err.message : String(err),
     });
