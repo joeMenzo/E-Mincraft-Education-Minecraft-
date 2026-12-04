@@ -605,13 +605,25 @@ where
             "language": lang,
         });
 
-        let resp_opt = match gloo_net::http::Request::post("/api/ai/summarize").json(&req_body) {
-            Ok(req) => match req.send().await {
-                Ok(resp) if resp.ok() => resp.json::<AiSummarizeEnvelope>().await.ok(),
-                _ => None,
-            },
-            Err(_) => None,
-        };
+        let mut resp_opt = None;
+        for attempt in 0..2 {
+            resp_opt = match gloo_net::http::Request::post("/api/ai/summarize").json(&req_body) {
+                Ok(req) => match req.send().await {
+                    Ok(resp) if resp.ok() => resp.json::<AiSummarizeEnvelope>().await.ok(),
+                    _ => None,
+                },
+                Err(_) => None,
+            };
+            if resp_opt
+                .as_ref()
+                .is_some_and(|e| e.ok && e.result.is_some())
+            {
+                break;
+            }
+            if attempt == 0 {
+                yield_briefly_ms(400).await;
+            }
+        }
 
         if let Some(env) = resp_opt.filter(|e| e.ok) {
             if let Some(ai) = env.result {
@@ -998,6 +1010,11 @@ pub fn put_progress(
                             }
                         }
                     } else if let (Some(rid), Some(btype)) = (&ev.region_id, &ev.block) {
+                        let already_taught = w
+                            .progress
+                            .taught_block_types
+                            .values()
+                            .any(|list| list.iter().any(|b| b == btype));
                         let entry = w
                             .progress
                             .taught_block_types
@@ -1005,6 +1022,8 @@ pub fn put_progress(
                             .or_default();
                         if !entry.iter().any(|b| b == btype) {
                             entry.push(btype.clone());
+                        }
+                        if !already_taught {
                             ev_xp = XP_FIRST_BREAK_MICRO_CARD;
                         }
                     }

@@ -71,15 +71,15 @@ pub fn evaluate_block_break_reveal(
         }
     }
 
-    // Non-ore block: per-region per-block-type "already taught" check (FR-402, INC-13, INC-22)
+    // Non-ore block: world-wide per-block-type "already taught" check so ONLY breaking a
+    // genuinely NEW block type in this world opens info (never repeated across regions).
     let wire = target.voxel.wire_name();
-    let taught_in_region = progress
+    let already_taught = progress
         .taught_block_types
-        .get(&target.region_id)
-        .map(|list| list.iter().any(|b| b == wire))
-        .unwrap_or(false);
+        .values()
+        .any(|list| list.iter().any(|b| b == wire));
 
-    if !taught_in_region {
+    if !already_taught {
         BreakRevealAction::OpenRegionMicroCard {
             region_id: target.region_id.clone(),
             block_type: wire.to_string(),
@@ -260,6 +260,14 @@ mod tests {
             .push("chapter_stone".to_string());
         assert_eq!(
             evaluate_block_break_reveal(&stone, &progress, &HashMap::new()),
+            BreakRevealAction::SilentBreak
+        );
+
+        // Breaking the same block type in ANOTHER region must also stay silent (only NEW block types reveal!)
+        let mut stone_r2 = stone;
+        stone_r2.region_id = "r2".to_string();
+        assert_eq!(
+            evaluate_block_break_reveal(&stone_r2, &progress, &HashMap::new()),
             BreakRevealAction::SilentBreak
         );
     }

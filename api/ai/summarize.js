@@ -107,21 +107,25 @@ async function callGeminiJson(cfg, systemPrompt, userPrompt) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
       model
     )}:generateContent`;
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': cfg.apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.35,
-          responseMimeType: 'application/json',
+      const genConfig = {
+        temperature: 0.35,
+        responseMimeType: 'application/json',
+      };
+      if (model.startsWith('gemini-2.5-')) {
+        genConfig.thinkingConfig = { thinkingBudget: 0 };
+      }
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': cfg.apiKey,
         },
-      }),
-    });
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: genConfig,
+        }),
+      });
     const data = await resp.json();
     if (!resp.ok) {
       lastErr = new Error(`Gemini (${model}) HTTP ${resp.status}: ${JSON.stringify(data).slice(0, 240)}`);

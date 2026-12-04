@@ -713,9 +713,23 @@ impl WorldSessionStore {
 
     /// Reconciles local reactive progress against the authoritative server `PlayerProgressDto`,
     /// firing upgrade / gate-unlock cues when tool tier or unlocked regions advance!
-    pub fn reconcile_progress(&self, server: PlayerProgressDto, new_advs: Vec<AdvancementToast>) {
+    pub fn reconcile_progress(
+        &self,
+        mut server: PlayerProgressDto,
+        new_advs: Vec<AdvancementToast>,
+    ) {
         let prev = self.progress.get_untracked();
         if let Some(old) = &prev {
+            // Monotonically preserve taught block types so racing sync/quiz responses
+            // never forget a block type the player already broke!
+            for (rid, blocks) in &old.taught_block_types {
+                let entry = server.taught_block_types.entry(rid.clone()).or_default();
+                for b in blocks {
+                    if !entry.iter().any(|x| x == b) {
+                        entry.push(b.clone());
+                    }
+                }
+            }
             if server.tool_tier > old.tool_tier {
                 let tier_name = match server.tool_tier {
                     ToolTier::Wooden => "Wooden Pickaxe",
