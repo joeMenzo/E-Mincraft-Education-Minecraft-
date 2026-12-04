@@ -84,6 +84,8 @@ struct LocalWorld {
     kus: HashMap<String, KnowledgeUnitDto>,
     mindmaps: HashMap<String, MindMapPayload>,
     quizzes: HashMap<String, Vec<QuizItemDto>>,
+    #[serde(skip)]
+    pending_attempts: HashMap<Uuid, Vec<QuizItemDto>>,
     guardian_items: Vec<QuizItemDto>,
     progress: PlayerProgressDto,
     earned_advancements: BTreeMap<u8, DateTime<Utc>>,
@@ -1166,6 +1168,12 @@ pub fn post_guardian(world_id: &str, req: &GuardianRequest) -> Result<GuardianRe
             GuardianRequest::Start => {
                 filter_trivial_date_questions_in_place(&mut w.guardian_items);
                 shuffle_quiz_batch(&mut w.guardian_items);
+                let attempt_nonce = Uuid::new_v4();
+                if w.pending_attempts.len() >= 64 {
+                    w.pending_attempts.clear();
+                }
+                w.pending_attempts
+                    .insert(attempt_nonce, w.guardian_items.clone());
                 let items: Vec<QuizItemDto> = w
                     .guardian_items
                     .iter()
@@ -1173,7 +1181,7 @@ pub fn post_guardian(world_id: &str, req: &GuardianRequest) -> Result<GuardianRe
                     .collect();
                 Ok(GuardianResponse {
                     status: "challenge_ready".to_string(),
-                    attempt_nonce: Some(Uuid::new_v4()),
+                    attempt_nonce: Some(attempt_nonce),
                     items: Some(items),
                     correct_count: None,
                     xp_awarded: None,
@@ -1183,7 +1191,14 @@ pub fn post_guardian(world_id: &str, req: &GuardianRequest) -> Result<GuardianRe
                     new_advancements: Vec::new(),
                 })
             }
-            GuardianRequest::Submit { answers, .. } => {
+            GuardianRequest::Submit {
+                attempt_nonce,
+                answers,
+            } => {
+                let grading_items = w
+                    .pending_attempts
+                    .remove(attempt_nonce)
+                    .unwrap_or_else(|| w.guardian_items.clone());
                 let mut seen = HashSet::new();
                 let mut correct = 0u8;
                 let mut missed_kus = Vec::new();
@@ -1191,7 +1206,7 @@ pub fn post_guardian(world_id: &str, req: &GuardianRequest) -> Result<GuardianRe
                     if !seen.insert(ans.item_id.clone()) {
                         continue;
                     }
-                    if let Some(item) = w.guardian_items.iter().find(|i| i.id == ans.item_id) {
+                    if let Some(item) = grading_items.iter().find(|i| i.id == ans.item_id) {
                         if item.correct_index == Some(ans.selected_index) {
                             correct = correct.saturating_add(1);
                         } else if !missed_kus.contains(&item.ku_id) {
@@ -1199,7 +1214,7 @@ pub fn post_guardian(world_id: &str, req: &GuardianRequest) -> Result<GuardianRe
                         }
                     }
                 }
-                let total = w.guardian_items.len().max(1);
+                let total = grading_items.len().max(1);
                 let pass_threshold = ((total * 3) / 5).max(1) as u8;
                 let passed = correct >= pass_threshold;
                 let mut xp = 0u32;
@@ -1490,15 +1505,35 @@ pub fn get_quiz(quiz_id: &str) -> Result<QuizFetchResponse, ApiError> {
             .worlds
             .get_mut(&wid)
             .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
-        let raw_items = w
-            .quizzes
-            .get_mut(quiz_id)
-            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
-        filter_trivial_date_questions_in_place(raw_items);
-        shuffle_quiz_batch(raw_items);
-        let items = raw_items.iter().map(QuizItemDto::without_answers).collect();
+        let shuffled_snapshot = {
+            let raw_items = w
+                .quizzes
+                .get_mut(quiz_id)
+                .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+            filter_trivial_date_questions_in_place(raw_items);
+            shuffle_quiz_batch(raw_items);
+            raw_items.clone()
+        };
+        // Keep every single-item quiz entry in sync with the freshly shuffled bundle
+        // AND snapshot the exact displayed order under `attempt_nonce` for 100% accurate grading!
+        for item in &shuffled_snapshot {
+            w.quizzes.insert(item.id.clone(), vec![item.clone()]);
+        }
+        let attempt_nonce = Uuid::new_v4();
+        if w.pending_attempts.len() >= 64 {
+            w.pending_attempts.clear();
+        }
+        w.pending_attempts
+            .insert(attempt_nonce, shuffled_snapshot.clone());
+        let items = shuffled_snapshot
+            .iter()
+            .map(QuizItemDto::without_answers)
+            .collect();
+        for item in &shuffled_snapshot {
+            s.quiz_to_world.insert(item.id.clone(), wid.clone());
+        }
         Ok(QuizFetchResponse {
-            attempt_nonce: Uuid::new_v4(),
+            attempt_nonce,
             items,
         })
     })
@@ -1594,9 +1629,9 @@ pub fn submit_quiz(
             .get_mut(&wid)
             .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
         let items = w
-            .quizzes
-            .get(quiz_id)
-            .cloned()
+            .pending_attempts
+            .remove(&req.attempt_nonce)
+            .or_else(|| w.quizzes.get(quiz_id).cloned())
             .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
 
         let mut results = Vec::new();
@@ -1996,6 +2031,7 @@ fn build_local_world(
         kus,
         mindmaps,
         quizzes,
+        pending_attempts: HashMap::new(),
         guardian_items,
         progress,
         earned_advancements: BTreeMap::new(),
@@ -2822,5 +2858,64 @@ mod tests {
         assert!(!cleaned.contains("March 12"));
         assert!(!cleaned.contains("Dr. Smith"));
         assert!(cleaned.contains("Chloroplasts convert light energy"));
+    }
+
+    #[test]
+    fn test_bundle_get_quiz_then_single_item_submit_grades_accurately_100_percent() {
+        delete_my_data();
+        let pdf_bytes = emc_pdf::fixtures::generate_rich_science_pdf();
+        let accepted =
+            match upload_pdf_bytes("science_accuracy.pdf", &pdf_bytes, &UploadParams::default())
+                .expect("upload ok")
+            {
+                UploadOutcome::Accepted(a) => a,
+                UploadOutcome::Duplicate(_) => panic!("expected fresh upload"),
+            };
+
+        let manifest = match get_manifest(&accepted.world_id).expect("manifest") {
+            ManifestFetchResult::Fresh { manifest, .. } => manifest,
+            ManifestFetchResult::NotModified => panic!("fresh"),
+        };
+        let reg = get_region(&accepted.world_id, &manifest.regions[0].id).expect("region");
+        let ku_id = reg.kus[0].id.clone();
+        let bundle_id = format!("kuquiz_{ku_id}");
+
+        // Find the canonical true option text for question 1 once
+        let true_text = with_store(|s| {
+            let w = s.worlds.get(&accepted.world_id).expect("world");
+            let q = &w.quizzes.get(&bundle_id).expect("bundle")[0];
+            q.options[q.correct_index.expect("idx")].clone()
+        });
+
+        // Replicate exact `quiz.rs` Question-1 flow 20 times:
+        // fetch bundle `kuquiz_*` -> submit single `item.id` with `attempt_nonce`
+        for _ in 0..20 {
+            let fetched = get_quiz(&bundle_id).expect("fetch bundle");
+            let first = &fetched.items[0];
+            let chosen_idx = first
+                .options
+                .iter()
+                .position(|o| o == &true_text)
+                .expect("true option present");
+
+            let graded = submit_quiz(
+                &first.id,
+                &QuizAttemptRequest {
+                    world_id: accepted.world_id.clone(),
+                    attempt_nonce: fetched.attempt_nonce,
+                    answers: vec![emc_core::QuizAnswer {
+                        item_id: first.id.clone(),
+                        selected_index: chosen_idx,
+                    }],
+                },
+            )
+            .expect("submit ok");
+
+            assert!(
+                graded.results[0].correct,
+                "Question 1 submitted via single item.id after bundle fetch MUST grade as correct!"
+            );
+            assert_eq!(graded.results[0].correct_index, chosen_idx);
+        }
     }
 }
