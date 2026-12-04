@@ -681,7 +681,8 @@ fn apply_ai_result_to_ku(world_id: &str, ku_id: &str, page_span: PageSpan, ai: A
         }
 
         let mut new_items = Vec::new();
-        for (q_idx, q) in ai.questions.into_iter().take(3).enumerate() {
+        let mut fallback_items = Vec::new();
+        for (q_idx, q) in ai.questions.into_iter().take(4).enumerate() {
             if q.question.trim().is_empty()
                 || q.options.len() != 4
                 || q.correct_index >= 4
@@ -703,7 +704,7 @@ fn apply_ai_result_to_ku(world_id: &str, ku_id: &str, page_span: PageSpan, ai: A
                 });
             }
             expl.truncate(4);
-            new_items.push(QuizItemDto {
+            let dto = QuizItemDto {
                 id: format!("q_{ku_id}_ai_{}", q_idx + 1),
                 ku_id: ku_id.to_string(),
                 question: q.question.trim().to_string(),
@@ -715,8 +716,17 @@ fn apply_ai_result_to_ku(world_id: &str, ku_id: &str, page_span: PageSpan, ai: A
                 correct_index: Some(q.correct_index),
                 explanations: Some(expl),
                 claim_refs: vec![ClaimRef { page_span }],
-            });
+            };
+            if is_trivial_date_or_metadata_question(&dto) {
+                fallback_items.push(dto);
+            } else {
+                new_items.push(dto);
+            }
         }
+        if new_items.is_empty() {
+            new_items = fallback_items;
+        }
+        new_items.truncate(3);
 
         if !new_items.is_empty() {
             shuffle_quiz_batch(&mut new_items);
@@ -1154,6 +1164,7 @@ pub fn post_guardian(world_id: &str, req: &GuardianRequest) -> Result<GuardianRe
             .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
         match req {
             GuardianRequest::Start => {
+                filter_trivial_date_questions_in_place(&mut w.guardian_items);
                 shuffle_quiz_batch(&mut w.guardian_items);
                 let items: Vec<QuizItemDto> = w
                     .guardian_items
@@ -1483,6 +1494,7 @@ pub fn get_quiz(quiz_id: &str) -> Result<QuizFetchResponse, ApiError> {
             .quizzes
             .get_mut(quiz_id)
             .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        filter_trivial_date_questions_in_place(raw_items);
         shuffle_quiz_batch(raw_items);
         let items = raw_items.iter().map(QuizItemDto::without_answers).collect();
         Ok(QuizFetchResponse {
@@ -1907,14 +1919,7 @@ fn build_local_world(
             mindmap_available,
             ai_disclosure: AI_DISCLOSURE_TEXT.to_string(),
         };
-        let excerpt_clipped: String = sec
-            .cleaned_text
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .chars()
-            .take(4200)
-            .collect();
+        let excerpt_clipped = clean_educational_excerpt(&sec.cleaned_text);
         section_excerpts.insert(ku_id.clone(), excerpt_clipped);
         kus.insert(ku_id.clone(), ku_dto);
     }
@@ -2170,6 +2175,150 @@ fn clean_heading(raw: &str, fallback_idx: usize) -> String {
     }
 }
 
+fn is_date_like_option(raw: &str) -> bool {
+    let s = raw.trim().to_lowercase();
+    if s.is_empty() {
+        return false;
+    }
+    // Standalone 4-digit year like "2024" or "1998"
+    if s.len() == 4 && s.chars().all(|c| c.is_ascii_digit()) {
+        return s.starts_with("19") || s.starts_with("20");
+    }
+    // Numeric date like 12/04/2025, 2025-03-14, 04.12.2026
+    let has_sep = s.contains('/') || s.contains('-') || s.contains('.');
+    if has_sep
+        && s.len() <= 14
+        && s.chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '/' | '-' | '.'))
+    {
+        return true;
+    }
+    // Month + day/year like "March 14, 2024" or "12 Oct 2025"
+    let months = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+        "jan ",
+        "feb ",
+        "mar ",
+        "apr ",
+        "jun ",
+        "jul ",
+        "aug ",
+        "sep ",
+        "oct ",
+        "nov ",
+        "dec ",
+    ];
+    let has_month = months.iter().any(|m| s.contains(m));
+    let has_digit = s.chars().any(|c| c.is_ascii_digit());
+    has_month && has_digit && s.split_whitespace().count() <= 4
+}
+
+fn is_trivial_date_or_metadata_question(q: &QuizItemDto) -> bool {
+    let lower = q.question.to_lowercase();
+    let trivial_phrases = [
+        "what date",
+        "on what date",
+        "which date",
+        "what is the date",
+        "publication date",
+        "date of this",
+        "date of the document",
+        "date of the pdf",
+        "date of the lecture",
+        "date of the slide",
+        "when was this document",
+        "when was the document",
+        "when was this pdf",
+        "when was this file",
+        "what page",
+        "which page",
+        "page number",
+        "slide number",
+        "course code",
+        "who wrote this document",
+        "who authored this document",
+        "who prepared this",
+        "title of this document",
+        "تاريخ النشر",
+        "تاريخ الملف",
+        "تاريخ المستند",
+        "تاريخ المحاضرة",
+        "ما تاريخ",
+        "ما هو تاريخ",
+        "رقم الصفحة",
+        "اسم المؤلف",
+    ];
+    if trivial_phrases.iter().any(|p| lower.contains(p)) {
+        return true;
+    }
+    if q.options.len() == 4 {
+        let date_opts = q.options.iter().filter(|o| is_date_like_option(o)).count();
+        if date_opts >= 3 {
+            return true;
+        }
+    }
+    false
+}
+
+fn filter_trivial_date_questions_in_place(items: &mut Vec<QuizItemDto>) {
+    if items.len() <= 1 {
+        return;
+    }
+    let substantive: Vec<QuizItemDto> = items
+        .iter()
+        .filter(|q| !is_trivial_date_or_metadata_question(q))
+        .cloned()
+        .collect();
+    if !substantive.is_empty() {
+        *items = substantive;
+    }
+}
+
+fn clean_educational_excerpt(raw: &str) -> String {
+    let mut kept = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if trimmed.is_empty() {
+            continue;
+        }
+        let lower = trimmed.to_lowercase();
+        let is_meta_line = is_date_like_option(&trimmed)
+            || lower.starts_with("date:")
+            || lower.starts_with("date ")
+            || lower.starts_with("updated:")
+            || lower.starts_with("published:")
+            || lower.starts_with("prepared by")
+            || lower.starts_with("submitted by")
+            || lower.starts_with("instructor:")
+            || lower.starts_with("professor:")
+            || lower.starts_with("page ")
+            || lower.starts_with("slide ")
+            || lower.contains("copyright")
+            || lower.contains("all rights reserved")
+            || lower.contains("©");
+        if !is_meta_line {
+            kept.push(trimmed);
+        }
+    }
+    let joined = if kept.is_empty() {
+        raw.split_whitespace().collect::<Vec<_>>().join(" ")
+    } else {
+        kept.join("\n")
+    };
+    joined.chars().take(4200).collect()
+}
+
 fn is_boilerplate_sentence(s: &str) -> bool {
     let lower = s.to_lowercase();
     if lower.contains("http://")
@@ -2181,9 +2330,16 @@ fn is_boilerplate_sentence(s: &str) -> bool {
         || lower.contains("doi:")
         || lower.contains("table of contents")
         || lower.contains("....")
+        || lower.contains("©")
+        || lower.starts_with("date:")
+        || lower.starts_with("prepared by")
+        || lower.starts_with("submitted by")
+        || lower.starts_with("instructor:")
         || lower.starts_with("page ")
+        || lower.starts_with("slide ")
         || lower.starts_with("figure ")
         || lower.starts_with("fig. ")
+        || is_date_like_option(s)
     {
         return true;
     }
@@ -2620,5 +2776,51 @@ mod tests {
             BTreeSet::from([0usize, 1, 2, 3]),
             "4-question batch must cover all 4 answer slots A/B/C/D"
         );
+    }
+
+    #[test]
+    fn test_trivial_date_questions_are_filtered_and_date_lines_stripped() {
+        let mut items = vec![
+            QuizItemDto {
+                id: "q_date".to_string(),
+                ku_id: "ku_1".to_string(),
+                question: "What date was this document published?".to_string(),
+                options: vec![
+                    "March 12, 2024".to_string(),
+                    "April 5, 2023".to_string(),
+                    "June 1, 2025".to_string(),
+                    "January 8, 2022".to_string(),
+                ],
+                correct_index: Some(0),
+                explanations: None,
+                claim_refs: vec![ClaimRef { page_span: [1, 1] }],
+            },
+            QuizItemDto {
+                id: "q_concept".to_string(),
+                ku_id: "ku_1".to_string(),
+                question: "How does rubisco initiate carbon fixation in the Calvin cycle?"
+                    .to_string(),
+                options: vec![
+                    "By attaching CO2 to a 5-carbon starter molecule".to_string(),
+                    "By splitting water in the thylakoid lumen".to_string(),
+                    "By breaking down glucose in mitochondria".to_string(),
+                    "By absorbing green light directly".to_string(),
+                ],
+                correct_index: Some(0),
+                explanations: None,
+                claim_refs: vec![ClaimRef { page_span: [2, 2] }],
+            },
+        ];
+
+        filter_trivial_date_questions_in_place(&mut items);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "q_concept");
+
+        let cleaned = clean_educational_excerpt(
+            "Date: March 12, 2024\n2024-03-12\nPrepared by Dr. Smith\nChloroplasts convert light energy into chemical energy during photosynthesis.",
+        );
+        assert!(!cleaned.contains("March 12"));
+        assert!(!cleaned.contains("Dr. Smith"));
+        assert!(cleaned.contains("Chloroplasts convert light energy"));
     }
 }
