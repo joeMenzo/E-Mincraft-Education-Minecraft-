@@ -41,7 +41,7 @@ struct VsOut {
     @location(2) shade: f32,
     @location(3) @interpolate(flat) tex_layer: u32,
     @location(4) @interpolate(flat) cb_layer: u32,
-    @location(5) @interpolate(flat) emissive: f32,
+    @location(5) emissive: f32,
 };
 
 fn face_sun_shade(normal_idx: u32) -> f32 {

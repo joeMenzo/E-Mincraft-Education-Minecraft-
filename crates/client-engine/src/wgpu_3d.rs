@@ -51,6 +51,8 @@ struct GpuChunkSlot {
 
 pub struct Wgpu3dRenderer {
     backend_kind: RenderBackendKind,
+    #[cfg(target_arch = "wasm32")]
+    canvas: web_sys::HtmlCanvasElement,
     device: wgpu::Device,
     queue: wgpu::Queue,
     surface: wgpu::Surface<'static>,
@@ -84,10 +86,13 @@ impl Wgpu3dRenderer {
         seed: u32,
         preset: GraphicsPreset,
     ) -> Result<Self, String> {
-        // 1. Try WebGPU FIRST without touching the DOM <canvas> until an adapter & device succeed.
-        // Calling `canvas.getContext("webgpu")` before confirming an adapter permanently locks the
-        // HTML5 <canvas> to WebGPU and causes both WebGL2 and 2D fallbacks to return `null`!
-        {
+        // Mobile browsers (Android Chrome / iOS Safari) often advertise experimental WebGPU
+        // adapters that fail sRGB/surface presentation with a black screen; prefer battle-tested
+        // WebGL2 on mobile devices!
+        let prefer_webgl2_first = is_mobile_browser();
+
+        // 1. Try WebGPU FIRST on desktop without touching the DOM <canvas> until an adapter & device succeed.
+        if !prefer_webgl2_first {
             let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
                 backends: wgpu::Backends::BROWSER_WEBGPU,
                 ..Default::default()
@@ -118,13 +123,14 @@ impl Wgpu3dRenderer {
                         instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
                     {
                         let caps = surface.get_capabilities(&adapter);
-                        if let Some(format) = caps
-                            .formats
-                            .iter()
-                            .copied()
-                            .find(|f| f.is_srgb())
-                            .or_else(|| caps.formats.first().copied())
-                        {
+                        // Use the browser's preferred surface format (`caps.formats[0]`) rather than
+                        // forcing sRGB, which fails validation on mobile/certain WebGPU drivers.
+                        if let Some(format) = caps.formats.first().copied() {
+                            let max_dim = device.limits().max_texture_dimension_2d.max(1);
+                            let init_w = canvas.width().clamp(1, max_dim);
+                            let init_h = canvas.height().clamp(1, max_dim);
+                            canvas.set_width(init_w);
+                            canvas.set_height(init_h);
                             let alpha_mode = caps
                                 .alpha_modes
                                 .iter()
@@ -135,16 +141,18 @@ impl Wgpu3dRenderer {
                             let surface_config = wgpu::SurfaceConfiguration {
                                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                                 format,
-                                width: canvas.width().max(1),
-                                height: canvas.height().max(1),
+                                width: init_w,
+                                height: init_h,
                                 present_mode: wgpu::PresentMode::Fifo,
                                 alpha_mode,
                                 view_formats: vec![],
                                 desired_maximum_frame_latency: 2,
                             };
+                            device.push_error_scope(wgpu::ErrorFilter::Validation);
                             surface.configure(&device, &surface_config);
-                            return Ok(Self::build_pipelines(
+                            let renderer = Self::build_pipelines(
                                 RenderBackendKind::WgpuWebGpu,
+                                canvas.clone(),
                                 device,
                                 queue,
                                 surface,
@@ -152,7 +160,10 @@ impl Wgpu3dRenderer {
                                 theme,
                                 seed,
                                 preset,
-                            ));
+                            );
+                            if renderer.device.pop_error_scope().await.is_none() {
+                                return Ok(renderer);
+                            }
                         }
                     }
                 }
@@ -199,13 +210,26 @@ impl Wgpu3dRenderer {
                         .await
                     {
                         let caps = surface.get_capabilities(&adapter);
-                        if let Some(format) = caps
-                            .formats
-                            .iter()
-                            .copied()
-                            .find(|f| f.is_srgb())
-                            .or_else(|| caps.formats.first().copied())
-                        {
+                        // Prefer non-sRGB Rgba8Unorm on mobile WebGL2 for maximum Adreno/Mali/Safari compatibility
+                        let chosen_format = if prefer_webgl2_first {
+                            caps.formats
+                                .iter()
+                                .copied()
+                                .find(|&f| f == wgpu::TextureFormat::Rgba8Unorm)
+                                .or_else(|| caps.formats.first().copied())
+                        } else {
+                            caps.formats
+                                .iter()
+                                .copied()
+                                .find(|f| f.is_srgb())
+                                .or_else(|| caps.formats.first().copied())
+                        };
+                        if let Some(format) = chosen_format {
+                            let max_dim = device.limits().max_texture_dimension_2d.max(1);
+                            let init_w = canvas.width().clamp(1, max_dim);
+                            let init_h = canvas.height().clamp(1, max_dim);
+                            canvas.set_width(init_w);
+                            canvas.set_height(init_h);
                             let alpha_mode = caps
                                 .alpha_modes
                                 .iter()
@@ -216,16 +240,18 @@ impl Wgpu3dRenderer {
                             let surface_config = wgpu::SurfaceConfiguration {
                                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                                 format,
-                                width: canvas.width().max(1),
-                                height: canvas.height().max(1),
+                                width: init_w,
+                                height: init_h,
                                 present_mode: wgpu::PresentMode::Fifo,
                                 alpha_mode,
                                 view_formats: vec![],
                                 desired_maximum_frame_latency: 2,
                             };
+                            device.push_error_scope(wgpu::ErrorFilter::Validation);
                             surface.configure(&device, &surface_config);
-                            return Ok(Self::build_pipelines(
+                            let renderer = Self::build_pipelines(
                                 RenderBackendKind::WgpuWebGl2,
+                                canvas.clone(),
                                 device,
                                 queue,
                                 surface,
@@ -233,7 +259,10 @@ impl Wgpu3dRenderer {
                                 theme,
                                 seed,
                                 preset,
-                            ));
+                            );
+                            if renderer.device.pop_error_scope().await.is_none() {
+                                return Ok(renderer);
+                            }
                         }
                     }
                 }
@@ -247,6 +276,7 @@ impl Wgpu3dRenderer {
     #[cfg(target_arch = "wasm32")]
     fn build_pipelines(
         backend_kind: RenderBackendKind,
+        canvas: web_sys::HtmlCanvasElement,
         device: wgpu::Device,
         queue: wgpu::Queue,
         surface: wgpu::Surface<'static>,
@@ -398,6 +428,7 @@ impl Wgpu3dRenderer {
 
         Self {
             backend_kind,
+            canvas,
             device,
             queue,
             surface,
@@ -508,11 +539,17 @@ impl WorldRenderer for Wgpu3dRenderer {
     }
 
     fn resize(&mut self, logical_w: u32, logical_h: u32, dpr: f32) {
+        let max_dim = self.device.limits().max_texture_dimension_2d.max(1);
         let capped_dpr = dpr.clamp(1.0, self.preset.dpr_cap());
-        let w = ((logical_w as f32) * capped_dpr).round().max(1.0) as u32;
-        let h = ((logical_h as f32) * capped_dpr).round().max(1.0) as u32;
+        let w = (((logical_w as f32) * capped_dpr).round().max(1.0) as u32).min(max_dim);
+        let h = (((logical_h as f32) * capped_dpr).round().max(1.0) as u32).min(max_dim);
         if w == self.surface_config.width && h == self.surface_config.height {
             return;
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.canvas.set_width(w);
+            self.canvas.set_height(h);
         }
         self.surface_config.width = w;
         self.surface_config.height = h;
@@ -776,6 +813,26 @@ impl WorldRenderer for Wgpu3dRenderer {
     fn dispose(&mut self) {
         self.chunks.clear();
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn is_mobile_browser() -> bool {
+    let Some(win) = web_sys::window() else {
+        return false;
+    };
+    let narrow = win
+        .inner_width()
+        .ok()
+        .and_then(|v| v.as_f64())
+        .map(|w| w <= 900.0)
+        .unwrap_or(false);
+    let coarse = win
+        .match_media("(pointer: coarse)")
+        .ok()
+        .flatten()
+        .map(|mql| mql.matches())
+        .unwrap_or(false);
+    narrow || coarse
 }
 
 #[cfg(target_arch = "wasm32")]

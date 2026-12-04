@@ -224,15 +224,21 @@ pub fn WorldPage() -> impl IntoView {
 
             spawn_local(async move {
                 let win = web_sys::window();
+                let dpr_cap = if likely_mobile {
+                    settings.graphics_preset.dpr_cap().min(1.5)
+                } else {
+                    settings.graphics_preset.dpr_cap()
+                };
                 let dpr = win
                     .as_ref()
                     .map(|w| w.device_pixel_ratio() as f32)
                     .unwrap_or(1.0)
-                    .min(settings.graphics_preset.dpr_cap());
+                    .min(dpr_cap);
                 let w = canvas_el.client_width().max(320) as u32;
                 let h = canvas_el.client_height().max(240) as u32;
-                canvas_el.set_width(((w as f32) * dpr) as u32);
-                canvas_el.set_height(((h as f32) * dpr) as u32);
+                let max_px = if likely_mobile { 1920 } else { 4096 };
+                canvas_el.set_width((((w as f32) * dpr).round() as u32).clamp(1, max_px));
+                canvas_el.set_height((((h as f32) * dpr).round() as u32).clamp(1, max_px));
 
                 let mut chosen: Option<Box<dyn WorldRenderer>> = None;
                 if settings.force_2d {
@@ -264,8 +270,20 @@ pub fn WorldPage() -> impl IntoView {
                             web_sys::console::warn_1(&wasm_bindgen::JsValue::from_str(&format!(
                                 "[emc] 3D renderer unavailable ({err_3d}); falling back to 2D Expedition Map"
                             )));
+                            let fresh_canvas = canvas_el
+                                .clone_node()
+                                .ok()
+                                .and_then(|n| n.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+                                .inspect(|fresh| {
+                                    fresh.set_width(((w as f32) * dpr).round() as u32);
+                                    fresh.set_height(((h as f32) * dpr).round() as u32);
+                                    if let Some(parent) = canvas_el.parent_node() {
+                                        let _ = parent.replace_child(fresh, &canvas_el);
+                                    }
+                                })
+                                .unwrap_or_else(|| canvas_el.clone());
                             match ExpeditionMap2dRenderer::new(
-                                canvas_el.clone(),
+                                fresh_canvas,
                                 theme,
                                 seed,
                                 FallbackReason::NoWebGpuOrWebGl2,
@@ -882,13 +900,23 @@ pub fn WorldPage() -> impl IntoView {
                     },
                 ));
 
-                // resize
-                list.push(gloo_events::EventListener::new(&win, "resize", move |_| {
+                // resize + mobile orientationchange
+                let handle_viewport_resize = move || {
                     if let Some(canvas) = canvas_ref.get_untracked() {
+                        let cap = if likely_mobile {
+                            session
+                                .settings
+                                .get_untracked()
+                                .graphics_preset
+                                .dpr_cap()
+                                .min(1.5)
+                        } else {
+                            session.settings.get_untracked().graphics_preset.dpr_cap()
+                        };
                         let dpr = web_sys::window()
                             .map(|w| w.device_pixel_ratio() as f32)
                             .unwrap_or(1.0)
-                            .min(session.settings.get_untracked().graphics_preset.dpr_cap());
+                            .min(cap);
                         let w = canvas.client_width().max(320) as u32;
                         let h = canvas.client_height().max(240) as u32;
                         renderer_sv.update_value(|r_opt| {
@@ -897,7 +925,17 @@ pub fn WorldPage() -> impl IntoView {
                             }
                         });
                     }
+                };
+                list.push(gloo_events::EventListener::new(&win, "resize", move |_| {
+                    handle_viewport_resize();
                 }));
+                list.push(gloo_events::EventListener::new(
+                    &win,
+                    "orientationchange",
+                    move |_| {
+                        handle_viewport_resize();
+                    },
+                ));
 
                 // pointerlockchange + visibilitychange
                 if let Some(doc) = win.document() {
@@ -1127,7 +1165,7 @@ pub fn WorldPage() -> impl IntoView {
         <main
             class="emc-world-viewport"
             data-testid="world-viewport"
-            style="position:relative;width:100vw;height:100vh;overflow:hidden;background:var(--bg);"
+            style="position:relative;width:100vw;height:100vh;height:100dvh;overflow:hidden;background:var(--bg);"
         >
             <canvas
                 node_ref=canvas_ref
@@ -1391,7 +1429,13 @@ pub fn WorldPage() -> impl IntoView {
             <aside
                 aria-label="Nearby interactive blocks and stations"
                 data-testid="nearby-actions-bar"
-                class="mc-nearby-bar"
+                class=move || {
+                    if session.device_mode.get() == Some(ControlDeviceMode::Mobile) {
+                        "mc-nearby-bar mc-nearby-bar--mobile"
+                    } else {
+                        "mc-nearby-bar"
+                    }
+                }
             >
                 <div class="mc-panel--dark" style="padding:8px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">

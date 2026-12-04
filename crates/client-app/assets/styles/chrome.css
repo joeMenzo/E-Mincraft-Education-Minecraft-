@@ -942,6 +942,13 @@ html[data-motion="off"] .mc-progress__fill::after {
   max-width: 340px;
 }
 
+.mc-nearby-bar--mobile {
+  top: 64px;
+  right: 12px;
+  bottom: auto;
+  max-width: min(260px, 78vw);
+}
+
 .mc-touch-overlay {
   position: fixed;
   inset: 0;
