@@ -719,6 +719,7 @@ fn apply_ai_result_to_ku(world_id: &str, ku_id: &str, page_span: PageSpan, ai: A
         }
 
         if !new_items.is_empty() {
+            shuffle_quiz_batch(&mut new_items);
             ku.quiz_ids = new_items.iter().map(|i| i.id.clone()).collect();
             let bundle_id = format!("kuquiz_{ku_id}");
             for item in &new_items {
@@ -1153,6 +1154,7 @@ pub fn post_guardian(world_id: &str, req: &GuardianRequest) -> Result<GuardianRe
             .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
         match req {
             GuardianRequest::Start => {
+                shuffle_quiz_batch(&mut w.guardian_items);
                 let items: Vec<QuizItemDto> = w
                     .guardian_items
                     .iter()
@@ -1471,23 +1473,98 @@ pub fn get_quiz(quiz_id: &str) -> Result<QuizFetchResponse, ApiError> {
         let wid = s
             .quiz_to_world
             .get(quiz_id)
+            .cloned()
             .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
         let w = s
             .worlds
-            .get(wid)
+            .get_mut(&wid)
             .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
-        let items = w
+        let raw_items = w
             .quizzes
-            .get(quiz_id)
-            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?
-            .iter()
-            .map(QuizItemDto::without_answers)
-            .collect();
+            .get_mut(quiz_id)
+            .ok_or_else(|| sign_err(ErrorCode::NotFound, None))?;
+        shuffle_quiz_batch(raw_items);
+        let items = raw_items.iter().map(QuizItemDto::without_answers).collect();
         Ok(QuizFetchResponse {
             attempt_nonce: Uuid::new_v4(),
             items,
         })
     })
+}
+
+/// Randomly shuffles quiz options & matching explanations across all 4 slots (A/B/C/D)
+/// using CSPRNG `Uuid::new_v4()` bytes and a shuffled 4-slot bag so correct answers are
+/// never clustered on A) or B) only.
+fn shuffle_quiz_batch(items: &mut [QuizItemDto]) {
+    let mut slot_bag = [0usize, 1, 2, 3];
+    for (q_idx, item) in items.iter_mut().enumerate() {
+        if q_idx % 4 == 0 {
+            let bag_bytes = *Uuid::new_v4().as_bytes();
+            slot_bag = [0, 1, 2, 3];
+            for i in (1..4).rev() {
+                let j = (bag_bytes[i] as usize) % (i + 1);
+                slot_bag.swap(i, j);
+            }
+        }
+        if item.options.len() != 4 {
+            continue;
+        }
+        let Some(orig_correct) = item.correct_index else {
+            continue;
+        };
+        if orig_correct >= 4 {
+            continue;
+        }
+
+        let expls = item
+            .explanations
+            .clone()
+            .filter(|e| e.len() == 4)
+            .unwrap_or_else(|| {
+                (0..4)
+                    .map(|i| {
+                        if i == orig_correct {
+                            "Correct — directly supported by your PDF.".to_string()
+                        } else {
+                            "Not quite — check the Learn tab for this section.".to_string()
+                        }
+                    })
+                    .collect()
+            });
+
+        let correct_pair = (
+            item.options[orig_correct].clone(),
+            expls[orig_correct].clone(),
+        );
+        let mut distractors: Vec<(String, String)> = (0..4)
+            .filter(|&i| i != orig_correct)
+            .map(|i| (item.options[i].clone(), expls[i].clone()))
+            .collect();
+
+        let rnd = *Uuid::new_v4().as_bytes();
+        for i in (1..distractors.len()).rev() {
+            let j = (rnd[i] as usize) % (i + 1);
+            distractors.swap(i, j);
+        }
+
+        let target_slot = slot_bag[q_idx % 4];
+        let mut new_options = Vec::with_capacity(4);
+        let mut new_expls = Vec::with_capacity(4);
+        let mut d_idx = 0;
+        for slot in 0..4 {
+            if slot == target_slot {
+                new_options.push(correct_pair.0.clone());
+                new_expls.push(correct_pair.1.clone());
+            } else {
+                new_options.push(distractors[d_idx].0.clone());
+                new_expls.push(distractors[d_idx].1.clone());
+                d_idx += 1;
+            }
+        }
+        item.options = new_options;
+        item.explanations = Some(new_expls);
+        item.correct_index = Some(target_slot);
+    }
 }
 
 pub fn submit_quiz(
@@ -2500,5 +2577,48 @@ mod tests {
         let export = export_world(&accepted.world_id, ExportKind::StudySheetMd)
             .expect("study sheet export succeeds");
         assert!(export.url.starts_with("data:text/markdown"));
+    }
+
+    #[test]
+    fn test_shuffle_quiz_batch_distributes_across_all_four_options_and_preserves_truth() {
+        let mut items: Vec<QuizItemDto> = (0..4)
+            .map(|i| QuizItemDto {
+                id: format!("q_{i}"),
+                ku_id: "ku_1".to_string(),
+                question: format!("Question {i}?"),
+                options: vec![
+                    format!("RIGHT_{i}"),
+                    "WRONG_1".to_string(),
+                    "WRONG_2".to_string(),
+                    "WRONG_3".to_string(),
+                ],
+                correct_index: Some(0),
+                explanations: Some(vec![
+                    format!("EXPLAIN_RIGHT_{i}"),
+                    "EXPLAIN_W1".to_string(),
+                    "EXPLAIN_W2".to_string(),
+                    "EXPLAIN_W3".to_string(),
+                ]),
+                claim_refs: vec![ClaimRef { page_span: [1, 1] }],
+            })
+            .collect();
+
+        shuffle_quiz_batch(&mut items);
+
+        let mut seen_indices = BTreeSet::new();
+        for (i, item) in items.iter().enumerate() {
+            let idx = item.correct_index.expect("correct_index present");
+            seen_indices.insert(idx);
+            assert_eq!(item.options[idx], format!("RIGHT_{i}"));
+            assert_eq!(
+                item.explanations.as_ref().expect("explanations")[idx],
+                format!("EXPLAIN_RIGHT_{i}")
+            );
+        }
+        assert_eq!(
+            seen_indices,
+            BTreeSet::from([0usize, 1, 2, 3]),
+            "4-question batch must cover all 4 answer slots A/B/C/D"
+        );
     }
 }

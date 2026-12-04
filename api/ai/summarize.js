@@ -152,15 +152,65 @@ function buildSectionPrompts(heading, excerpt, pageStart, pageEnd, isArabic) {
   if (isArabic) {
     return {
       system:
-        'أنت معلم خبير وودود تشرح مقطعاً من ملف PDF وتصمم له 3 أسئلة فهم عالية الجودة باللغة العربية الفصحى السلسة. ركّز على الأفكار الرئيسية الجوهرية في النص وتجاهل العناوين الهامشية أو أرقام الصفحات أو النصوص المتكررة. اشرح ولخّص فقط ما ورد فعلياً في نص ملف PDF، وأعد الصياغة بأسلوبك الخاص دون نسخ 6 كلمات متتالية حرفياً. كل سؤال يجب أن يكون واضحاً ومحدداً وله 4 خيارات منطقية وموجزة (إجابة واحدة صحيحة و3 بدائل منطقية خاطئة). أرجع JSON صالحاً فقط.',
-      user: `العنوان: ${heading}\nالصفحات: ${pageStart}–${pageEnd}\nمقتطف ملف PDF:\n"""\n${excerpt}\n"""\n\nأرجع JSON بالمفاتيح الدقيقة التالية (جميع القيم باللغة العربية الفصحى الواضحة):\n{\n  "title": "عنوان موجز وواضح من 3 إلى 6 كلمات بالعربية يعبر عن الفكرة الرئيسية",\n  "grade_8": "شرح شيّق وواضح من 65 إلى 100 كلمة بالعربية الفصحى يلخّص الفكرة الرئيسية في هذا القسم بأسلوب مخاطبة مباشر وبصياغة جديدة",\n  "grade_5": "شرح أبسط من 45 إلى 70 كلمة بجمل عربية قصيرة وسهلة",\n  "eli5": "شرح مبسّط جداً من 30 إلى 50 كلمة يفهمه أي طالب فوراً",\n  "analogy": "تشبيه يومي ممتع يبدأ بعبارة: تخيّل الأمر مثل...",\n  "example": "مثال واقعي ملموس مبني على هذا الجزء من ملف PDF",\n  "connection_hook": "جملة مشجّعة قصيرة بالعربية لاكتشاف الجزء التالي",\n  "claims": ["حقيقة رئيسية 1", "حقيقة رئيسية 2", "حقيقة رئيسية 3", "حقيقة رئيسية 4"],\n  "questions": [\n    {\n      "question": "سؤال فهم واضح ومحدد بالعربية؟",\n      "options": ["الخيار الأول", "الخيار الثاني", "الخيار الثالث", "الخيار الرابع"],\n      "correct_index": 0,\n      "explanations": ["تفسير 1", "تفسير 2", "تفسير 3", "تفسير 4"]\n    }\n  ]\n}\nقدم بالضبط 3 أسئلة مختلفة تختبر 3 أفكار رئيسية مختلفة من هذا القسم.`,
+        'أنت معلم خبير وودود تشرح مقطعاً من ملف PDF وتصمم له 3 أسئلة فهم عالية الجودة باللغة العربية الفصحى السلسة. ركّز على الأفكار الرئيسية الجوهرية في النص وتجاهل العناوين الهامشية أو أرقام الصفحات أو النصوص المتكررة. اشرح ولخّص فقط ما ورد فعلياً في نص ملف PDF، وأعد الصياغة بأسلوبك الخاص دون نسخ 6 كلمات متتالية حرفياً. كل سؤال يجب أن يكون واضحاً ومحدداً وله 4 خيارات منطقية وموجزة (إجابة واحدة صحيحة و3 بدائل منطقية خاطئة). وزّع موضع الإجابة الصحيحة عشوائياً بين الخيارات الأربعة (0 و1 و2 و3) ولا تذكر حروف الخيارات داخل نص التفسير. أرجع JSON صالحاً فقط.',
+      user: `العنوان: ${heading}\nالصفحات: ${pageStart}–${pageEnd}\nمقتطف ملف PDF:\n"""\n${excerpt}\n"""\n\nأرجع JSON بالمفاتيح الدقيقة التالية (جميع القيم باللغة العربية الفصحى الواضحة):\n{\n  "title": "عنوان موجز وواضح من 3 إلى 6 كلمات بالعربية يعبر عن الفكرة الرئيسية",\n  "grade_8": "شرح شيّق وواضح من 65 إلى 100 كلمة بالعربية الفصحى يلخّص الفكرة الرئيسية في هذا القسم بأسلوب مخاطبة مباشر وبصياغة جديدة",\n  "grade_5": "شرح أبسط من 45 إلى 70 كلمة بجمل عربية قصيرة وسهلة",\n  "eli5": "شرح مبسّط جداً من 30 إلى 50 كلمة يفهمه أي طالب فوراً",\n  "analogy": "تشبيه يومي ممتع يبدأ بعبارة: تخيّل الأمر مثل...",\n  "example": "مثال واقعي ملموس مبني على هذا الجزء من ملف PDF",\n  "connection_hook": "جملة مشجّعة قصيرة بالعربية لاكتشاف الجزء التالي",\n  "claims": ["حقيقة رئيسية 1", "حقيقة رئيسية 2", "حقيقة رئيسية 3", "حقيقة رئيسية 4"],\n  "questions": [\n    {\n      "question": "سؤال فهم واضح ومحدد بالعربية؟",\n      "options": ["الخيار الأول", "الخيار الثاني", "الخيار الثالث", "الخيار الرابع"],\n      "correct_index": 2,\n      "explanations": ["لماذا هذا الخيار صحيح أو خاطئ", "لماذا هذا الخيار صحيح أو خاطئ", "لماذا هذا الخيار صحيح أو خاطئ", "لماذا هذا الخيار صحيح أو خاطئ"]\n    }\n  ]\n}\nقدم بالضبط 3 أسئلة مختلفة تختبر 3 أفكار رئيسية مختلفة من هذا القسم، مع تنويع correct_index بين 0 و1 و2 و3.`,
     };
   }
   return {
     system:
-      "You are a brilliant, friendly tutor explaining a PDF section AND writing 3 high-quality multiple-choice comprehension questions in one unified JSON response. Focus strictly on the CORE main concepts and takeaways taught in the PDF excerpt — ignore boilerplate metadata, page headers, cover text, or formatting artifacts. Teach ONLY what is actually in the PDF excerpt in crystal-clear, natural English. Never copy 6+ consecutive words verbatim from the PDF. Every question must test a DIFFERENT core idea from this section with 4 realistic, concise options (1 clearly right + 3 plausible distractors, never 'All of the above'). Return ONLY valid JSON.",
-    user: `Section Heading: ${heading}\nPages: ${pageStart}–${pageEnd}\nPDF Excerpt:\n"""\n${excerpt}\n"""\n\nReturn JSON with exact keys:\n{\n  "title": "Crisp 3-6 word topic title capturing the main concept",\n  "grade_8": "Clear, engaging 70-100 word explanation directly teaching the main concepts of this PDF section (address the learner with 'you', use fresh wording, max 110 words)",\n  "grade_5": "Simpler 50-75 word explanation using short, everyday sentences",\n  "eli5": "Super simple 35-55 word explanation anyone can grasp immediately",\n  "analogy": "One vivid everyday analogy starting with 'Think of it like...'",\n  "example": "One concrete real-world example grounded in this PDF section",\n  "connection_hook": "One short encouraging sentence about what to discover next",\n  "claims": [\n    "Clear 1-sentence factual takeaway #1",\n    "Clear 1-sentence factual takeaway #2",\n    "Clear 1-sentence factual takeaway #3",\n    "Clear 1-sentence factual takeaway #4"\n  ],\n  "questions": [\n    {\n      "question": "Clear, specific comprehension question?",\n      "options": ["Option A", "Option B", "Option C", "Option D"],\n      "correct_index": 0,\n      "explanations": ["Why A is right/wrong", "Why B is right/wrong", "Why C is right/wrong", "Why D is right/wrong"]\n    }\n  ]\n}\nProvide exactly 3 DISTINCT questions testing 3 DIFFERENT main ideas from this section.`,
+      "You are a brilliant, friendly tutor explaining a PDF section AND writing 3 high-quality multiple-choice comprehension questions in one unified JSON response. Focus strictly on the CORE main concepts and takeaways taught in the PDF excerpt — ignore boilerplate metadata, page headers, cover text, or formatting artifacts. Teach ONLY what is actually in the PDF excerpt in crystal-clear, natural English. Never copy 6+ consecutive words verbatim from the PDF. Every question must test a DIFFERENT core idea from this section with 4 realistic, concise options (1 clearly right + 3 plausible distractors, never 'All of the above'). Vary correct_index across 0, 1, 2, and 3 and NEVER mention option letters (A/B/C/D) inside explanation strings. Return ONLY valid JSON.",
+    user: `Section Heading: ${heading}\nPages: ${pageStart}–${pageEnd}\nPDF Excerpt:\n"""\n${excerpt}\n"""\n\nReturn JSON with exact keys:\n{\n  "title": "Crisp 3-6 word topic title capturing the main concept",\n  "grade_8": "Clear, engaging 70-100 word explanation directly teaching the main concepts of this PDF section (address the learner with 'you', use fresh wording, max 110 words)",\n  "grade_5": "Simpler 50-75 word explanation using short, everyday sentences",\n  "eli5": "Super simple 35-55 word explanation anyone can grasp immediately",\n  "analogy": "One vivid everyday analogy starting with 'Think of it like...'",\n  "example": "One concrete real-world example grounded in this PDF section",\n  "connection_hook": "One short encouraging sentence about what to discover next",\n  "claims": [\n    "Clear 1-sentence factual takeaway #1",\n    "Clear 1-sentence factual takeaway #2",\n    "Clear 1-sentence factual takeaway #3",\n    "Clear 1-sentence factual takeaway #4"\n  ],\n  "questions": [\n    {\n      "question": "Clear, specific comprehension question?",\n      "options": ["Choice 1", "Choice 2", "Choice 3", "Choice 4"],\n      "correct_index": 2,\n      "explanations": ["Why this choice is right/wrong", "Why this choice is right/wrong", "Why this choice is right/wrong", "Why this choice is right/wrong"]\n    }\n  ]\n}\nProvide exactly 3 DISTINCT questions testing 3 DIFFERENT main ideas from this section, varying correct_index across 0, 1, 2, and 3.`,
   };
+}
+
+function shuffleQuizQuestions(questions) {
+  if (!Array.isArray(questions)) return questions;
+  // Create a shuffled bag of target slots [0,1,2,3] so every 3-question set spreads across A/B/C/D
+  const slotBag = [0, 1, 2, 3];
+  for (let i = slotBag.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [slotBag[i], slotBag[j]] = [slotBag[j], slotBag[i]];
+  }
+  return questions.map((q, qIdx) => {
+    if (!q || !Array.isArray(q.options) || q.options.length !== 4) return q;
+    const origCorrect = Number(q.correct_index);
+    if (!Number.isInteger(origCorrect) || origCorrect < 0 || origCorrect >= 4) return q;
+
+    const expls = Array.isArray(q.explanations) && q.explanations.length === 4
+      ? q.explanations
+      : q.options.map((_, i) => (i === origCorrect ? 'Correct!' : 'Not quite.'));
+
+    const correctPair = { opt: q.options[origCorrect], expl: expls[origCorrect] };
+    const distractors = [];
+    for (let i = 0; i < 4; i++) {
+      if (i !== origCorrect) distractors.push({ opt: q.options[i], expl: expls[i] });
+    }
+    for (let i = distractors.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [distractors[i], distractors[j]] = [distractors[j], distractors[i]];
+    }
+
+    const targetSlot = slotBag[qIdx % 4];
+    const newOptions = [];
+    const newExpls = [];
+    let dIdx = 0;
+    for (let slot = 0; slot < 4; slot++) {
+      if (slot === targetSlot) {
+        newOptions.push(correctPair.opt);
+        newExpls.push(correctPair.expl);
+      } else {
+        newOptions.push(distractors[dIdx].opt);
+        newExpls.push(distractors[dIdx].expl);
+        dIdx += 1;
+      }
+    }
+    return {
+      ...q,
+      options: newOptions,
+      correct_index: targetSlot,
+      explanations: newExpls,
+    };
+  });
 }
 
 module.exports = async function handler(req, res) {
@@ -218,6 +268,9 @@ module.exports = async function handler(req, res) {
     const isArabic = body.language === 'ar' || detectArabic(excerpt) || detectArabic(heading);
     const { system, user } = buildSectionPrompts(heading, excerpt, pageStart, pageEnd, isArabic);
     const result = await callLlmJson(cfg, system, user);
+    if (result && Array.isArray(result.questions)) {
+      result.questions = shuffleQuizQuestions(result.questions);
+    }
 
     return res.status(200).json({
       ok: true,
