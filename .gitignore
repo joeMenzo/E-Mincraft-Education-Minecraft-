@@ -16,7 +16,8 @@ uploads/
 *.log
 *.tmp
 
-# Local agent / editor directories
+# Local agent / editor / toolchain directories
+.cargo/config.toml
 .freebuff/
 .vscode/
 .idea/
