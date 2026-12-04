@@ -7,6 +7,55 @@
 // instead of burning timeout budget on subsequent requests.
 const modelCooldownUntil = new Map();
 const COOLDOWN_MS = 90_000;
+let cachedDiscoveredModels = null;
+let cachedDiscoveredAt = 0;
+const DISCOVERY_TTL_MS = 10 * 60_000;
+
+async function discoverGoogleModels(apiKey) {
+  const now = Date.now();
+  if (cachedDiscoveredModels && now - cachedDiscoveredAt < DISCOVERY_TTL_MS) {
+    return cachedDiscoveredModels;
+  }
+  try {
+    const resp = await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100', {
+      headers: { 'x-goog-api-key': apiKey },
+    });
+    if (!resp.ok) return [];
+    const data = await resp.json();
+    const excludeRe =
+      /(embedding|aqa|imagen|veo|tts|audio|live|image|robotics|computer-use|deep-research|vision|transcribe|thinking-exp|pro-vision)/i;
+    const raw = (data?.models || [])
+      .filter(
+        (m) =>
+          Array.isArray(m?.supportedGenerationMethods) &&
+          m.supportedGenerationMethods.includes('generateContent')
+      )
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((id) => id && /^(gemini-|gemma-)/i.test(id) && !excludeRe.test(id));
+
+    // Rank: flash-lite & flash first, then larger gemma models, then everything else
+    const score = (id) => {
+      const l = id.toLowerCase();
+      if (l === 'gemini-2.5-flash') return 100;
+      if (l === 'gemini-2.5-flash-lite') return 98;
+      if (l.includes('flash-lite')) return 95;
+      if (l.includes('flash') && !l.includes('exp')) return 92;
+      if (l.startsWith('gemma-4') && (l.includes('31b') || l.includes('26b') || l.includes('27b'))) return 88;
+      if (l.startsWith('gemma-3-27b')) return 86;
+      if (l.startsWith('gemma-4') || l.startsWith('gemma-3-12b')) return 84;
+      if (l.startsWith('gemma-')) return 78;
+      if (l.includes('flash')) return 75;
+      if (l.includes('pro')) return 40;
+      return 50;
+    };
+    raw.sort((a, b) => score(b) - score(a));
+    cachedDiscoveredModels = raw;
+    cachedDiscoveredAt = now;
+    return raw;
+  } catch (_) {
+    return [];
+  }
+}
 
 function detectArabic(text) {
   let ar = 0;
@@ -148,30 +197,30 @@ async function callOpenAiJson(cfg, systemPrompt, userPrompt, maxTokens = 2048) {
 }
 
 async function callGeminiJson(cfg, systemPrompt, userPrompt, maxTokens = 2400) {
-  // Ordered from fastest native-JSON Gemini Flash models -> high-RPD open Gemma 3 models
-  // (Gemma 3 on Google AI Studio has a huge separate free-tier RPD pool).
-  const candidateModels = [
+  const seedModels = [
     cfg.model,
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite',
     'gemini-3-flash-preview',
-    'gemini-2.0-flash',
-    'gemini-2.0-flash-lite',
+    'gemini-3.1-flash-lite-preview',
     'gemma-3-27b-it',
     'gemma-3-12b-it',
-    'gemma-3-4b-it',
   ];
+  const discovered = await discoverGoogleModels(cfg.apiKey);
   const models = [];
-  for (const m of candidateModels) {
+  for (const m of [...seedModels, ...discovered]) {
     if (m && !models.includes(m)) models.push(m);
   }
+  // Cap total candidates per request so we stay well within Vercel's serverless timeout
+  const bounded = models.slice(0, 12);
 
   const now = Date.now();
-  const activeModels = models.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
-  const tryOrder = activeModels.length > 0 ? activeModels : models;
+  const activeModels = bounded.filter((m) => (modelCooldownUntil.get(m) || 0) <= now);
+  const tryOrder = activeModels.length > 0 ? activeModels : bounded;
 
   let lastErr = null;
   let sawQuota = false;
+  const attempts = [];
 
   for (const model of tryOrder) {
     const isGemma = model.startsWith('gemma-');
@@ -179,19 +228,19 @@ async function callGeminiJson(cfg, systemPrompt, userPrompt, maxTokens = 2400) {
       model
     )}:generateContent`;
 
-    const genConfig = {
-      temperature: 0.2,
-      maxOutputTokens: maxTokens,
-    };
-    if (!isGemma) {
-      genConfig.responseMimeType = 'application/json';
-      if (model.startsWith('gemini-2.5-')) {
-        genConfig.thinkingConfig = { thinkingBudget: 0 };
+    const buildPayload = (plainPromptMode) => {
+      const genConfig = {
+        temperature: 0.2,
+        maxOutputTokens: maxTokens,
+      };
+      if (!plainPromptMode) {
+        genConfig.responseMimeType = 'application/json';
+        if (model.startsWith('gemini-2.5-')) {
+          genConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
       }
-    }
-
-    const payload = isGemma
-      ? {
+      if (plainPromptMode) {
+        return {
           contents: [
             {
               role: 'user',
@@ -203,33 +252,49 @@ async function callGeminiJson(cfg, systemPrompt, userPrompt, maxTokens = 2400) {
             },
           ],
           generationConfig: genConfig,
-        }
-      : {
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-          generationConfig: genConfig,
         };
+      }
+      return {
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: genConfig,
+      };
+    };
 
     try {
-      const resp = await fetch(url, {
+      let resp = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'x-goog-api-key': cfg.apiKey,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(buildPayload(isGemma)),
       });
-      const data = await resp.json();
+      let data = await resp.json();
+
+      // If a non-Gemma model rejects systemInstruction/responseMimeType with 400, retry in plain prompt mode
+      if (!resp.ok && resp.status === 400 && !isGemma) {
+        resp = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': cfg.apiKey,
+          },
+          body: JSON.stringify(buildPayload(true)),
+        });
+        data = await resp.json();
+      }
+
       if (!resp.ok) {
+        attempts.push(`${model}:${resp.status}`);
         if (resp.status === 429) {
           sawQuota = true;
           modelCooldownUntil.set(model, Date.now() + COOLDOWN_MS);
         } else if (resp.status === 404) {
-          // Model unavailable on this API key — cool down longer
           modelCooldownUntil.set(model, Date.now() + 10 * 60_000);
         }
         lastErr = new Error(
-          `Gemini (${model}) HTTP ${resp.status}: ${JSON.stringify(data).slice(0, 220)}`
+          `Gemini (${model}) HTTP ${resp.status}: ${JSON.stringify(data).slice(0, 180)} [tried: ${attempts.join(', ')}]`
         );
         lastErr.httpStatus = resp.status;
         continue;
@@ -237,19 +302,21 @@ async function callGeminiJson(cfg, systemPrompt, userPrompt, maxTokens = 2400) {
       const parts = data?.candidates?.[0]?.content?.parts || [];
       const text = parts.map((p) => p?.text || '').join('').trim();
       if (!text) {
-        lastErr = new Error(`Gemini (${model}) returned empty text`);
+        attempts.push(`${model}:empty`);
+        lastErr = new Error(`Gemini (${model}) returned empty text [tried: ${attempts.join(', ')}]`);
         continue;
       }
       const parsed = parseLenientJson(text);
       return { data: parsed, model };
     } catch (err) {
+      attempts.push(`${model}:err`);
       lastErr = err instanceof Error ? err : new Error(String(err));
       continue;
     }
   }
 
-  const finalErr = lastErr || new Error('Gemini request failed');
-  if (sawQuota && !finalErr.httpStatus) {
+  const finalErr = lastErr || new Error(`Gemini request failed [tried: ${attempts.join(', ')}]`);
+  if (sawQuota) {
     finalErr.httpStatus = 429;
   }
   throw finalErr;
@@ -405,12 +472,16 @@ module.exports = async function handler(req, res) {
 
   if (req.method === 'GET') {
     const cfg = getProviderConfig();
-    return res.status(200).json({
+    const out = {
       ok: true,
       ai_enabled: Boolean(cfg),
       provider: cfg ? cfg.provider : 'none',
       model: cfg ? cfg.model : null,
-    });
+    };
+    if (cfg && cfg.provider === 'gemini' && req.query && req.query.models === '1') {
+      out.discovered_models = await discoverGoogleModels(cfg.apiKey);
+    }
+    return res.status(200).json(out);
   }
 
   if (req.method !== 'POST') {
