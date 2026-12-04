@@ -524,7 +524,7 @@ impl ApiClient {
         question: String,
     ) -> Result<AskLibrarianResponse, ApiError> {
         if crate::net::local_backend::is_local_wasm_mode() {
-            return crate::net::local_backend::ask_librarian(ku_id, &question);
+            return crate::net::local_backend::ask_librarian_async(ku_id, &question).await;
         }
         let req = AskLibrarianRequest { question };
         self.send_json("POST", &format!("/api/kus/{ku_id}/ask"), Some(&req))

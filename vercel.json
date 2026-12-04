@@ -5,7 +5,7 @@
   "outputDirectory": "crates/client-app/dist",
   "rewrites": [
     {
-      "source": "/((?!.*\\.(?:wasm|js|css|ttf|woff2|png|svg|ico|json|map)$).*)",
+      "source": "/((?!api/|.*\\.(?:wasm|js|css|ttf|woff2|png|svg|ico|json|map)$).*)",
       "destination": "/index.html"
     }
   ],

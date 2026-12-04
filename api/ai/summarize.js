@@ -1,0 +1,226 @@
+// Stateless Vercel Serverless Function for E-Minecraft AI summarization & Librarian Q&A.
+// Uses OpenAI (ChatGPT `gpt-4o-mini`) if `OPENAI_API_KEY` is set, or Gemini if `GEMINI_API_KEY` /
+// `GOOGLE_API_KEY` is set in Vercel Environment Variables. Zero npm dependencies (Node 20+ fetch).
+
+function detectArabic(text) {
+  let ar = 0;
+  let alpha = 0;
+  for (const ch of text || '') {
+    const code = ch.charCodeAt(0);
+    const isAr =
+      (code >= 0x0600 && code <= 0x06ff) ||
+      (code >= 0x0750 && code <= 0x077f) ||
+      (code >= 0x08a0 && code <= 0x08ff) ||
+      (code >= 0xfb50 && code <= 0xfdff) ||
+      (code >= 0xfe70 && code <= 0xfeff);
+    if (isAr) {
+      ar += 1;
+      alpha += 1;
+    } else if (/[A-Za-z]/.test(ch)) {
+      alpha += 1;
+    }
+  }
+  return ar >= 6 && ar * 5 >= Math.max(alpha, 1);
+}
+
+function parseLenientJson(raw) {
+  const trimmed = String(raw || '').trim();
+  try {
+    return JSON.parse(trimmed);
+  } catch (_) {}
+  const stripped = trimmed
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(stripped);
+  } catch (_) {}
+  const start = stripped.indexOf('{');
+  const end = stripped.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    return JSON.parse(stripped.slice(start, end + 1));
+  }
+  throw new Error('Failed to parse LLM JSON output');
+}
+
+function getProviderConfig() {
+  const providerPref = (process.env.EMC_LLM_PROVIDER || 'auto').toLowerCase();
+  const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
+  const geminiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
+  const openaiModel = (process.env.EMC_OPENAI_MODEL || 'gpt-4o-mini').trim();
+  const openaiBase = (process.env.EMC_OPENAI_BASE_URL || 'https://api.openai.com/v1')
+    .trim()
+    .replace(/\/+$/, '');
+  const geminiModel = (process.env.EMC_GEMINI_MODEL || 'gemini-2.5-flash').trim();
+
+  if ((providerPref === 'openai' || providerPref === 'chatgpt') && openaiKey) {
+    return { provider: 'openai', apiKey: openaiKey, model: openaiModel, baseUrl: openaiBase };
+  }
+  if (providerPref === 'gemini' && geminiKey) {
+    return { provider: 'gemini', apiKey: geminiKey, model: geminiModel };
+  }
+  if (openaiKey) {
+    return { provider: 'openai', apiKey: openaiKey, model: openaiModel, baseUrl: openaiBase };
+  }
+  if (geminiKey) {
+    return { provider: 'gemini', apiKey: geminiKey, model: geminiModel };
+  }
+  return null;
+}
+
+async function callOpenAiJson(cfg, systemPrompt, userPrompt) {
+  const resp = await fetch(`${cfg.baseUrl}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${cfg.apiKey}`,
+    },
+    body: JSON.stringify({
+      model: cfg.model,
+      temperature: 0.35,
+      response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+    }),
+  });
+  const data = await resp.json();
+  if (!resp.ok) {
+    throw new Error(`OpenAI HTTP ${resp.status}: ${JSON.stringify(data).slice(0, 240)}`);
+  }
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) {
+    throw new Error('OpenAI response missing content');
+  }
+  return parseLenientJson(content);
+}
+
+async function callGeminiJson(cfg, systemPrompt, userPrompt) {
+  const models = [cfg.model];
+  if (cfg.model !== 'gemini-2.5-flash') models.push('gemini-2.5-flash');
+  if (cfg.model !== 'gemini-2.0-flash') models.push('gemini-2.0-flash');
+
+  let lastErr = null;
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      model
+    )}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          temperature: 0.35,
+          responseMimeType: 'application/json',
+        },
+      }),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      lastErr = new Error(`Gemini (${model}) HTTP ${resp.status}: ${JSON.stringify(data).slice(0, 240)}`);
+      continue;
+    }
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) {
+      lastErr = new Error(`Gemini (${model}) returned empty text`);
+      continue;
+    }
+    return parseLenientJson(text);
+  }
+  throw lastErr || new Error('Gemini request failed');
+}
+
+async function callLlmJson(cfg, systemPrompt, userPrompt) {
+  if (cfg.provider === 'openai') {
+    return callOpenAiJson(cfg, systemPrompt, userPrompt);
+  }
+  return callGeminiJson(cfg, systemPrompt, userPrompt);
+}
+
+function buildSectionPrompts(heading, excerpt, pageStart, pageEnd, isArabic) {
+  if (isArabic) {
+    return {
+      system:
+        'أنت معلم خبير وودود تشرح مقطعاً من ملف PDF وتصمم له 3 أسئلة فهم عالية الجودة باللغة العربية الفصحى السلسة. ركّز على الأفكار الرئيسية الجوهرية في النص وتجاهل العناوين الهامشية أو أرقام الصفحات أو النصوص المتكررة. اشرح ولخّص فقط ما ورد فعلياً في نص ملف PDF، وأعد الصياغة بأسلوبك الخاص دون نسخ 6 كلمات متتالية حرفياً. كل سؤال يجب أن يكون واضحاً ومحدداً وله 4 خيارات منطقية وموجزة (إجابة واحدة صحيحة و3 بدائل منطقية خاطئة). أرجع JSON صالحاً فقط.',
+      user: `العنوان: ${heading}\nالصفحات: ${pageStart}–${pageEnd}\nمقتطف ملف PDF:\n"""\n${excerpt}\n"""\n\nأرجع JSON بالمفاتيح الدقيقة التالية (جميع القيم باللغة العربية الفصحى الواضحة):\n{\n  "title": "عنوان موجز وواضح من 3 إلى 6 كلمات بالعربية يعبر عن الفكرة الرئيسية",\n  "grade_8": "شرح شيّق وواضح من 65 إلى 100 كلمة بالعربية الفصحى يلخّص الفكرة الرئيسية في هذا القسم بأسلوب مخاطبة مباشر وبصياغة جديدة",\n  "grade_5": "شرح أبسط من 45 إلى 70 كلمة بجمل عربية قصيرة وسهلة",\n  "eli5": "شرح مبسّط جداً من 30 إلى 50 كلمة يفهمه أي طالب فوراً",\n  "analogy": "تشبيه يومي ممتع يبدأ بعبارة: تخيّل الأمر مثل...",\n  "example": "مثال واقعي ملموس مبني على هذا الجزء من ملف PDF",\n  "connection_hook": "جملة مشجّعة قصيرة بالعربية لاكتشاف الجزء التالي",\n  "claims": ["حقيقة رئيسية 1", "حقيقة رئيسية 2", "حقيقة رئيسية 3", "حقيقة رئيسية 4"],\n  "questions": [\n    {\n      "question": "سؤال فهم واضح ومحدد بالعربية؟",\n      "options": ["الخيار الأول", "الخيار الثاني", "الخيار الثالث", "الخيار الرابع"],\n      "correct_index": 0,\n      "explanations": ["تفسير 1", "تفسير 2", "تفسير 3", "تفسير 4"]\n    }\n  ]\n}\nقدم بالضبط 3 أسئلة مختلفة تختبر 3 أفكار رئيسية مختلفة من هذا القسم.`,
+    };
+  }
+  return {
+    system:
+      "You are a brilliant, friendly tutor explaining a PDF section AND writing 3 high-quality multiple-choice comprehension questions in one unified JSON response. Focus strictly on the CORE main concepts and takeaways taught in the PDF excerpt — ignore boilerplate metadata, page headers, cover text, or formatting artifacts. Teach ONLY what is actually in the PDF excerpt in crystal-clear, natural English. Never copy 6+ consecutive words verbatim from the PDF. Every question must test a DIFFERENT core idea from this section with 4 realistic, concise options (1 clearly right + 3 plausible distractors, never 'All of the above'). Return ONLY valid JSON.",
+    user: `Section Heading: ${heading}\nPages: ${pageStart}–${pageEnd}\nPDF Excerpt:\n"""\n${excerpt}\n"""\n\nReturn JSON with exact keys:\n{\n  "title": "Crisp 3-6 word topic title capturing the main concept",\n  "grade_8": "Clear, engaging 70-100 word explanation directly teaching the main concepts of this PDF section (address the learner with 'you', use fresh wording, max 110 words)",\n  "grade_5": "Simpler 50-75 word explanation using short, everyday sentences",\n  "eli5": "Super simple 35-55 word explanation anyone can grasp immediately",\n  "analogy": "One vivid everyday analogy starting with 'Think of it like...'",\n  "example": "One concrete real-world example grounded in this PDF section",\n  "connection_hook": "One short encouraging sentence about what to discover next",\n  "claims": [\n    "Clear 1-sentence factual takeaway #1",\n    "Clear 1-sentence factual takeaway #2",\n    "Clear 1-sentence factual takeaway #3",\n    "Clear 1-sentence factual takeaway #4"\n  ],\n  "questions": [\n    {\n      "question": "Clear, specific comprehension question?",\n      "options": ["Option A", "Option B", "Option C", "Option D"],\n      "correct_index": 0,\n      "explanations": ["Why A is right/wrong", "Why B is right/wrong", "Why C is right/wrong", "Why D is right/wrong"]\n    }\n  ]\n}\nProvide exactly 3 DISTINCT questions testing 3 DIFFERENT main ideas from this section.`,
+  };
+}
+
+module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+
+  if (req.method === 'GET') {
+    const cfg = getProviderConfig();
+    return res.status(200).json({
+      ok: true,
+      ai_enabled: Boolean(cfg),
+      provider: cfg ? cfg.provider : 'none',
+      model: cfg ? cfg.model : null,
+    });
+  }
+
+  if (req.method !== 'POST') {
+    return res.status(405).json({ ok: false, error: 'Method not allowed' });
+  }
+
+  const cfg = getProviderConfig();
+  if (!cfg) {
+    return res.status(503).json({
+      ok: false,
+      ai_enabled: false,
+      error: 'No OPENAI_API_KEY or GEMINI_API_KEY configured in Vercel Environment Variables.',
+    });
+  }
+
+  try {
+    const body = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
+    const mode = body.mode || 'summarize';
+
+    if (mode === 'ask') {
+      const title = String(body.title || 'This Concept').slice(0, 120);
+      const excerpt = String(body.excerpt || '').slice(0, 4200);
+      const question = String(body.question || '').slice(0, 400);
+      const isArabic = detectArabic(question) || detectArabic(excerpt);
+      const sys = isArabic
+        ? 'أنت أمين مكتبة تعليمي تجيب بدقة واختصار بالعربية الفصحى استناداً فقط إلى مقتطف ملف PDF المقدم. أرجع JSON يحتوي على {"answer":"...","refused":false}.'
+        : 'You are a helpful study librarian answering questions strictly from the provided PDF excerpt in 2-4 clear sentences. If the excerpt does not cover the question, politely say so and set refused: true. Return ONLY JSON: {"answer":"...","refused":false}.';
+      const usr = `Topic: ${title}\nPDF Excerpt:\n"""\n${excerpt}\n"""\nLearner Question: ${question}`;
+      const result = await callLlmJson(cfg, sys, usr);
+      return res.status(200).json({ ok: true, provider: cfg.provider, result });
+    }
+
+    const heading = String(body.heading || 'Study Section').slice(0, 120);
+    const excerpt = String(body.excerpt || '').trim().slice(0, 4200);
+    const pageStart = Number(body.page_start) || 1;
+    const pageEnd = Number(body.page_end) || pageStart;
+
+    if (!excerpt) {
+      return res.status(400).json({ ok: false, error: 'Missing excerpt' });
+    }
+
+    const isArabic = body.language === 'ar' || detectArabic(excerpt) || detectArabic(heading);
+    const { system, user } = buildSectionPrompts(heading, excerpt, pageStart, pageEnd, isArabic);
+    const result = await callLlmJson(cfg, system, user);
+
+    return res.status(200).json({
+      ok: true,
+      provider: cfg.provider,
+      model: cfg.model,
+      result,
+    });
+  } catch (err) {
+    return res.status(502).json({
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+};

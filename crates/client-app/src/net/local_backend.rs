@@ -79,6 +79,8 @@ struct LocalWorld {
     manifest: WorldManifest,
     #[serde(skip)]
     chunks_by_region: HashMap<String, Vec<ChunkPayload>>,
+    #[serde(default)]
+    section_excerpts: HashMap<String, String>,
     kus: HashMap<String, KnowledgeUnitDto>,
     mindmaps: HashMap<String, MindMapPayload>,
     quizzes: HashMap<String, Vec<QuizItemDto>>,
@@ -284,22 +286,29 @@ where
     .ok_or_else(|| "Document not found in local WASM workspace".to_string())?;
 
     let (world_id, seed_display, pages_total, ku_count, region_count) = meta;
-    let stages: [(u8, u8, &str, String); 4] = [
-        (
-            2,
-            24,
-            "The Reader extracted every page inside your browser…",
-            format!("Scanned {pages_total} pages locally (0% skipped)"),
-        ),
-        (
-            5,
-            52,
-            "The Scholar is distilling concepts and study quizzes…",
-            format!("Crafted {ku_count} Knowledge Ores from your parchment"),
-        ),
+
+    emit_stage_progress(
+        &mut on_frame,
+        "local-ev-read",
+        2,
+        18,
+        "The Reader extracted every page inside your browser…",
+        &format!("Scanned {pages_total} pages locally (0% skipped)"),
+        &world_id,
+        &seed_display,
+    );
+    yield_briefly_ms(120).await;
+
+    // Enrich KUs and quizzes with live AI (ChatGPT / Gemini) via `/api/ai/summarize` if configured
+    #[cfg(target_arch = "wasm32")]
+    {
+        enrich_world_with_remote_ai(&world_id, &seed_display, &mut on_frame).await;
+    }
+
+    let stages: [(u8, u8, &str, String); 2] = [
         (
             8,
-            78,
+            82,
             "The Cartographer is carving biomes and Rune Doors…",
             format!("Mapped {region_count} study regions & trails"),
         ),
@@ -312,39 +321,17 @@ where
     ];
 
     for (idx, (stage, pct, label, ticker)) in stages.into_iter().enumerate() {
-        let dto = SseEventDto {
-            event_id: format!("local-ev-{idx}"),
-            stage: Some(stage),
-            stage_name: None,
-            role_label: Some(label.to_string()),
-            progress_pct: Some(pct),
-            coverage_ticker: Some(ticker),
-            tip: None,
-            detected_language: None,
-            sign_message: None,
-            confirm_url: None,
-            world_id: Some(world_id.clone()),
-            region_id: None,
-            region_name: None,
-            initial_region_id: None,
-            coverage_banner: None,
-            manifest_url: None,
-            seed_display: Some(seed_display.clone()),
-            duration_ms: None,
-            code: None,
-            sign_title: None,
-            sign_body: None,
-            retryable: None,
-            spawn_playable: None,
-        };
-        if let Ok(data) = serde_json::to_string(&dto) {
-            on_frame(SseFrame {
-                id: Some(dto.event_id),
-                event: "stage_progress".to_string(),
-                data,
-            });
-        }
-        yield_briefly_ms(180).await;
+        emit_stage_progress(
+            &mut on_frame,
+            &format!("local-ev-{idx}"),
+            stage,
+            pct,
+            label,
+            &ticker,
+            &world_id,
+            &seed_display,
+        );
+        yield_briefly_ms(160).await;
     }
 
     let spawn_dto = SseEventDto {
@@ -423,6 +410,355 @@ async fn yield_briefly_ms(ms: u32) {
 
 #[cfg(not(target_arch = "wasm32"))]
 async fn yield_briefly_ms(_ms: u32) {}
+
+#[allow(clippy::too_many_arguments)]
+fn emit_stage_progress<F>(
+    on_frame: &mut F,
+    event_id: &str,
+    stage: u8,
+    pct: u8,
+    label: &str,
+    ticker: &str,
+    world_id: &str,
+    seed_display: &str,
+) where
+    F: FnMut(SseFrame),
+{
+    let dto = SseEventDto {
+        event_id: event_id.to_string(),
+        stage: Some(stage),
+        stage_name: None,
+        role_label: Some(label.to_string()),
+        progress_pct: Some(pct),
+        coverage_ticker: Some(ticker.to_string()),
+        tip: None,
+        detected_language: None,
+        sign_message: None,
+        confirm_url: None,
+        world_id: Some(world_id.to_string()),
+        region_id: None,
+        region_name: None,
+        initial_region_id: None,
+        coverage_banner: None,
+        manifest_url: None,
+        seed_display: Some(seed_display.to_string()),
+        duration_ms: None,
+        code: None,
+        sign_title: None,
+        sign_body: None,
+        retryable: None,
+        spawn_playable: None,
+    };
+    if let Ok(data) = serde_json::to_string(&dto) {
+        on_frame(SseFrame {
+            id: Some(dto.event_id),
+            event: "stage_progress".to_string(),
+            data,
+        });
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Deserialize)]
+struct AiStatusResp {
+    #[serde(default)]
+    ai_enabled: bool,
+    #[serde(default)]
+    provider: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Deserialize)]
+struct AiSummarizeEnvelope {
+    #[serde(default)]
+    ok: bool,
+    result: Option<AiSectionResult>,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Deserialize)]
+struct AiSectionResult {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    grade_8: String,
+    #[serde(default)]
+    grade_5: String,
+    #[serde(default)]
+    eli5: String,
+    #[serde(default)]
+    analogy: String,
+    #[serde(default)]
+    example: String,
+    #[serde(default)]
+    connection_hook: String,
+    #[serde(default)]
+    claims: Vec<String>,
+    #[serde(default)]
+    questions: Vec<AiQuizQuestionPayload>,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Deserialize)]
+struct AiQuizQuestionPayload {
+    question: String,
+    options: Vec<String>,
+    correct_index: usize,
+    #[serde(default)]
+    explanations: Vec<String>,
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn enrich_world_with_remote_ai<F>(world_id: &str, seed_display: &str, on_frame: &mut F)
+where
+    F: FnMut(SseFrame),
+{
+    let status = match gloo_net::http::Request::get("/api/ai/summarize")
+        .header("Cache-Control", "no-cache")
+        .send()
+        .await
+    {
+        Ok(resp) if resp.ok() => resp.json::<AiStatusResp>().await.ok(),
+        _ => None,
+    };
+
+    let Some(st) = status.filter(|s| s.ai_enabled) else {
+        emit_stage_progress(
+            on_frame,
+            "local-ev-scholar-offline",
+            5,
+            52,
+            "The Scholar distilled your main PDF concepts locally…",
+            "Add OPENAI_API_KEY or GEMINI_API_KEY in Vercel for live AI summaries",
+            world_id,
+            seed_display,
+        );
+        yield_briefly_ms(140).await;
+        return;
+    };
+
+    let provider_label = if st.provider == "openai" {
+        "ChatGPT"
+    } else {
+        "Gemini AI"
+    };
+
+    // Snapshot KU list to summarize (ordered deterministically by KU id, capped at 12 sections)
+    let tasks: Vec<(String, String, String, PageSpan, String)> = with_store(|s| {
+        let Some(w) = s.worlds.get(world_id) else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = w.kus.keys().cloned().collect();
+        ids.sort();
+        ids.into_iter()
+            .take(12)
+            .filter_map(|kid| {
+                let ku = w.kus.get(&kid)?;
+                let excerpt = w.section_excerpts.get(&kid)?.clone();
+                if excerpt.trim().len() < 40 {
+                    return None;
+                }
+                Some((
+                    kid,
+                    ku.title.clone(),
+                    excerpt,
+                    ku.page_span,
+                    w.language.clone(),
+                ))
+            })
+            .collect()
+    });
+
+    if tasks.is_empty() {
+        return;
+    }
+
+    let total = tasks.len();
+    let mut updated_any = false;
+
+    for (idx, (ku_id, heading, excerpt, page_span, lang)) in tasks.into_iter().enumerate() {
+        let pct = (22 + ((idx + 1) * 56) / total).min(78) as u8;
+        emit_stage_progress(
+            on_frame,
+            &format!("local-ev-ai-{idx}"),
+            5,
+            pct,
+            &format!(
+                "The Scholar ({provider_label}) is summarizing concept {} of {}…",
+                idx + 1,
+                total
+            ),
+            &format!(
+                "Distilling \"{heading}\" (pp. {}-{})",
+                page_span[0], page_span[1]
+            ),
+            world_id,
+            seed_display,
+        );
+
+        let req_body = serde_json::json!({
+            "mode": "summarize",
+            "heading": heading,
+            "excerpt": excerpt,
+            "page_start": page_span[0],
+            "page_end": page_span[1],
+            "language": lang,
+        });
+
+        let resp_opt = match gloo_net::http::Request::post("/api/ai/summarize").json(&req_body) {
+            Ok(req) => match req.send().await {
+                Ok(resp) if resp.ok() => resp.json::<AiSummarizeEnvelope>().await.ok(),
+                _ => None,
+            },
+            Err(_) => None,
+        };
+
+        if let Some(env) = resp_opt.filter(|e| e.ok) {
+            if let Some(ai) = env.result {
+                apply_ai_result_to_ku(world_id, &ku_id, page_span, ai);
+                updated_any = true;
+            }
+        }
+    }
+
+    if updated_any {
+        rebuild_world_chests_and_guardian(world_id);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn apply_ai_result_to_ku(world_id: &str, ku_id: &str, page_span: PageSpan, ai: AiSectionResult) {
+    with_store(|s| {
+        let Some(w) = s.worlds.get_mut(world_id) else {
+            return;
+        };
+        let Some(ku) = w.kus.get_mut(ku_id) else {
+            return;
+        };
+        if !ai.title.trim().is_empty() {
+            ku.title = ai.title.trim().chars().take(72).collect();
+        }
+        if ai.grade_8.split_whitespace().count() >= 15 {
+            ku.levels.grade_8 = ai.grade_8.trim().to_string();
+        }
+        if !ai.grade_5.trim().is_empty() {
+            ku.levels.grade_5 = Some(ai.grade_5.trim().to_string());
+        }
+        if !ai.eli5.trim().is_empty() {
+            ku.levels.eli5 = Some(ai.eli5.trim().to_string());
+        }
+        if !ai.analogy.trim().is_empty() {
+            ku.analogy = ai.analogy.trim().to_string();
+        }
+        if !ai.example.trim().is_empty() {
+            ku.example = ai.example.trim().to_string();
+        }
+        if !ai.connection_hook.trim().is_empty() {
+            ku.connection_hook = ai.connection_hook.trim().to_string();
+        }
+        let valid_claims: Vec<VerifiedClaim> = ai
+            .claims
+            .into_iter()
+            .map(|c| c.trim().to_string())
+            .filter(|c| c.split_whitespace().count() >= 3)
+            .take(4)
+            .map(|text| VerifiedClaim { text, page_span })
+            .collect();
+        if !valid_claims.is_empty() {
+            ku.claims = valid_claims;
+        }
+
+        let mut new_items = Vec::new();
+        for (q_idx, q) in ai.questions.into_iter().take(3).enumerate() {
+            if q.question.trim().is_empty()
+                || q.options.len() != 4
+                || q.correct_index >= 4
+                || q.options.iter().any(|o| o.trim().is_empty())
+            {
+                continue;
+            }
+            let mut expl: Vec<String> = q
+                .explanations
+                .into_iter()
+                .map(|e| e.trim().to_string())
+                .collect();
+            while expl.len() < 4 {
+                let i = expl.len();
+                expl.push(if i == q.correct_index {
+                    "Correct — directly supported by your PDF.".to_string()
+                } else {
+                    "Not quite — review the Learn tab for this section.".to_string()
+                });
+            }
+            expl.truncate(4);
+            new_items.push(QuizItemDto {
+                id: format!("q_{ku_id}_ai_{}", q_idx + 1),
+                ku_id: ku_id.to_string(),
+                question: q.question.trim().to_string(),
+                options: q
+                    .options
+                    .into_iter()
+                    .map(|o| o.trim().to_string())
+                    .collect(),
+                correct_index: Some(q.correct_index),
+                explanations: Some(expl),
+                claim_refs: vec![ClaimRef { page_span }],
+            });
+        }
+
+        if !new_items.is_empty() {
+            ku.quiz_ids = new_items.iter().map(|i| i.id.clone()).collect();
+            let bundle_id = format!("kuquiz_{ku_id}");
+            for item in &new_items {
+                w.quizzes.insert(item.id.clone(), vec![item.clone()]);
+                s.quiz_to_world
+                    .insert(item.id.clone(), world_id.to_string());
+            }
+            w.quizzes.insert(bundle_id.clone(), new_items);
+            s.quiz_to_world.insert(bundle_id, world_id.to_string());
+        }
+        s.persist();
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn rebuild_world_chests_and_guardian(world_id: &str) {
+    with_store(|s| {
+        let Some(w) = s.worlds.get_mut(world_id) else {
+            return;
+        };
+        let mut by_region: HashMap<String, Vec<QuizItemDto>> = HashMap::new();
+        let mut guardian = Vec::new();
+        let mut ku_ids: Vec<String> = w.kus.keys().cloned().collect();
+        ku_ids.sort();
+        for kid in ku_ids {
+            let Some(ku) = w.kus.get(&kid) else {
+                continue;
+            };
+            let rid = ku
+                .region_id
+                .clone()
+                .unwrap_or_else(|| "region_0".to_string());
+            if let Some(items) = w.quizzes.get(&format!("kuquiz_{kid}")) {
+                if let Some(first) = items.first() {
+                    by_region.entry(rid).or_default().push(first.clone());
+                    if guardian.len() < 5 {
+                        guardian.push(first.clone());
+                    }
+                }
+            }
+        }
+        for (rid, items) in by_region {
+            let chest_id = format!("chest_{world_id}__{rid}");
+            w.quizzes.insert(chest_id.clone(), items);
+            s.quiz_to_world.insert(chest_id, world_id.to_string());
+        }
+        if !guardian.is_empty() {
+            w.guardian_items = guardian;
+        }
+        s.persist();
+    });
+}
 
 fn extract_doc_id_from_events_url(url: &str) -> Option<String> {
     let marker = "/api/documents/";
@@ -1016,6 +1352,62 @@ pub fn get_mindmap(ku_id: &str) -> Result<MindMapPayload, ApiError> {
     })
 }
 
+pub async fn ask_librarian_async(
+    ku_id: &str,
+    question: &str,
+) -> Result<AskLibrarianResponse, ApiError> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let ctx = with_store(|s| {
+            let wid = s.ku_to_world.get(ku_id)?;
+            let w = s.worlds.get(wid)?;
+            let ku = w.kus.get(ku_id)?;
+            let excerpt = w
+                .section_excerpts
+                .get(ku_id)
+                .cloned()
+                .unwrap_or_else(|| ku.levels.grade_8.clone());
+            Some((ku.title.clone(), excerpt, ku.page_span))
+        });
+        if let Some((title, excerpt, page_span)) = ctx {
+            let payload = serde_json::json!({
+                "mode": "ask",
+                "title": title,
+                "excerpt": excerpt,
+                "question": question,
+            });
+            if let Ok(req) = gloo_net::http::Request::post("/api/ai/summarize").json(&payload) {
+                if let Ok(resp) = req.send().await {
+                    if resp.ok() {
+                        if let Ok(val) = resp.json::<serde_json::Value>().await {
+                            if val.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                                if let Some(ans) = val
+                                    .get("result")
+                                    .and_then(|r| r.get("answer"))
+                                    .and_then(|a| a.as_str())
+                                {
+                                    let refused = val
+                                        .get("result")
+                                        .and_then(|r| r.get("refused"))
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false);
+                                    return Ok(AskLibrarianResponse {
+                                        answer: ans.trim().to_string(),
+                                        refused,
+                                        page_refs: vec![page_span],
+                                        ai_disclosure: AI_DISCLOSURE_TEXT.to_string(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ask_librarian(ku_id, question)
+}
+
 pub fn ask_librarian(ku_id: &str, question: &str) -> Result<AskLibrarianResponse, ApiError> {
     with_store(|s| {
         let wid = s
@@ -1291,6 +1683,7 @@ fn build_local_world(
         .collect();
 
     let mut kus = HashMap::new();
+    let mut section_excerpts = HashMap::new();
     let mut mindmaps = HashMap::new();
     let mut quizzes: HashMap<String, Vec<QuizItemDto>> = HashMap::new();
     let mut region_quiz_items: HashMap<String, Vec<QuizItemDto>> = HashMap::new();
@@ -1418,6 +1811,15 @@ fn build_local_world(
             mindmap_available,
             ai_disclosure: AI_DISCLOSURE_TEXT.to_string(),
         };
+        let excerpt_clipped: String = sec
+            .cleaned_text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(4200)
+            .collect();
+        section_excerpts.insert(ku_id.clone(), excerpt_clipped);
         kus.insert(ku_id.clone(), ku_dto);
     }
 
@@ -1489,6 +1891,7 @@ fn build_local_world(
         last_played_at: Utc::now(),
         manifest,
         chunks_by_region: HashMap::new(),
+        section_excerpts,
         kus,
         mindmaps,
         quizzes,
@@ -1671,23 +2074,102 @@ fn clean_heading(raw: &str, fallback_idx: usize) -> String {
     }
 }
 
+fn is_boilerplate_sentence(s: &str) -> bool {
+    let lower = s.to_lowercase();
+    if lower.contains("http://")
+        || lower.contains("https://")
+        || lower.contains("www.")
+        || lower.contains("copyright")
+        || lower.contains("all rights reserved")
+        || lower.contains("isbn")
+        || lower.contains("doi:")
+        || lower.contains("table of contents")
+        || lower.contains("....")
+        || lower.starts_with("page ")
+        || lower.starts_with("figure ")
+        || lower.starts_with("fig. ")
+    {
+        return true;
+    }
+    let words: Vec<&str> = s.split_whitespace().collect();
+    if words.len() < 6 {
+        return true;
+    }
+    let alpha_chars = s.chars().filter(|c| c.is_alphabetic()).count();
+    let total_chars = s.chars().count().max(1);
+    alpha_chars * 100 / total_chars < 55
+}
+
 fn split_sentences(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
+    let mut raw_sentences: Vec<String> = Vec::new();
     let mut current = String::new();
     for ch in text.chars() {
         current.push(ch);
         if matches!(ch, '.' | '!' | '?' | '؟' | '\n') {
             let trimmed = current.split_whitespace().collect::<Vec<_>>().join(" ");
-            if trimmed.len() >= 20 {
-                out.push(trimmed.chars().take(240).collect());
+            if trimmed.len() >= 24 {
+                raw_sentences.push(trimmed.chars().take(240).collect());
             }
             current.clear();
-            if out.len() >= 6 {
-                break;
-            }
         }
     }
     let rem = current.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !rem.is_empty() && rem.len() >= 24 {
+        raw_sentences.push(rem.chars().take(240).collect());
+    }
+
+    // Score sentences by substantive keyword frequency so main-idea sentences outrank metadata
+    let mut freq: HashMap<String, usize> = HashMap::new();
+    for sent in &raw_sentences {
+        for word in sent.split_whitespace() {
+            let w: String = word
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect();
+            if w.chars().count() >= 5 {
+                *freq.entry(w).or_insert(0) += 1;
+            }
+        }
+    }
+
+    let mut scored: Vec<(usize, usize, String)> = raw_sentences
+        .into_iter()
+        .enumerate()
+        .filter(|(_, s)| !is_boilerplate_sentence(s))
+        .map(|(idx, s)| {
+            let mut score = 0usize;
+            for word in s.split_whitespace() {
+                let w: String = word
+                    .chars()
+                    .filter(|c| c.is_alphanumeric())
+                    .flat_map(char::to_lowercase)
+                    .collect();
+                if let Some(&f) = freq.get(&w) {
+                    if f >= 2 {
+                        score += f.min(6);
+                    }
+                }
+            }
+            // Prefer clear explanatory sentences (8-35 words)
+            let wc = s.split_whitespace().count();
+            if (8..=35).contains(&wc) {
+                score += 6;
+            }
+            (idx, score, s)
+        })
+        .collect();
+
+    scored.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut top: Vec<(usize, String)> = scored
+        .into_iter()
+        .take(6)
+        .map(|(idx, _, s)| (idx, s))
+        .collect();
+    // Restore original document order among the top main-idea sentences
+    top.sort_by_key(|(idx, _)| *idx);
+    let mut out: Vec<String> = top.into_iter().map(|(_, s)| s).collect();
+
     if out.is_empty() && !rem.is_empty() {
         out.push(rem.chars().take(240).collect());
     }
