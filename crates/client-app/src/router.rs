@@ -2,7 +2,8 @@
 
 use crate::state::{AuthStore, ThemeStore};
 use crate::ui::{
-    BuildingWorldPage, DesignGalleryPage, LandingPage, PricingPage, WorldLibraryPage, WorldPage,
+    AccountPage, BuildingWorldPage, DesignGalleryPage, LandingPage, PricingPage, WorldLibraryPage,
+    WorldPage,
 };
 use leptos::prelude::*;
 use leptos_router::components::{Route, Router, Routes, A};
@@ -37,6 +38,9 @@ pub fn App() -> impl IntoView {
             <div class="emc-app-shell">
                 <Routes fallback=|| view! { <NotFoundPage /> }>
                     <Route path=path!("/") view=LandingPage />
+                    <Route path=path!("/account") view=AccountPage />
+                    <Route path=path!("/signin") view=AccountPage />
+                    <Route path=path!("/signup") view=AccountPage />
                     <Route path=path!("/pricing") view=PricingPage />
                     <Route path=path!("/build/:doc_id") view=BuildingWorldPage />
                     <Route path=path!("/world/:world_id") view=WorldPage />

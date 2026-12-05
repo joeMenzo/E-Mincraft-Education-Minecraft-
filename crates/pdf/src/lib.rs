@@ -1,3 +1,4 @@
+pub mod arabic;
 pub mod decrypt;
 pub mod extract;
 pub mod fixtures;
@@ -6,6 +7,7 @@ pub mod lang;
 pub mod ocr;
 pub mod segment;
 
+pub use arabic::normalize_arabic_extracted_text;
 pub use extract::{extract_document_pages, ExtractedDocument, ExtractedPage};
 pub use fixtures::*;
 pub use ingest::{

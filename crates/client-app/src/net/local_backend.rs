@@ -16,14 +16,15 @@ use emc_core::advancements::{
     evaluate_new_advancements_with_insight, AdvancementEvalContext, ADVANCEMENT_CATALOG,
 };
 use emc_core::schemas::{
-    AdvancementDto, AdvancementToast, AskLibrarianResponse, AuthMergeRequest, AuthTokenDto,
-    ChunkPayload, ClaimRef, EventOutcome, ExportKind, ExportResponse, GameplayEventType,
-    GateResultsDto, GateVerdict, GuardianRequest, GuardianResponse, KnowledgeUnitDto, KuLevels,
-    KuState, LearnedKuRecordDto, MindMapEdge, MindMapNode, MindMapNodeStyle, MindMapPayload,
-    MindMapSkipReason, PageSpan, PatchWorldRequest, PlacedBlock, PlayerProgressDto,
-    ProgressSyncRequest, ProgressSyncResponse, QuizAttemptRequest, QuizAttemptResponse,
-    QuizFetchResponse, QuizItemDto, QuizItemResult, ReadingLevel, RegionDetailDto,
-    ReviewsDueResponse, SimplifyRequest, SimplifyResponse, SseEventDto, ToolTier,
+    AdvancementDto, AdvancementToast, AskLibrarianResponse, AuthMeDto, AuthMergeRequest,
+    AuthPasswordResetConfirmRequest, AuthPasswordResetRequest, AuthPasswordResetRequestResponse,
+    AuthSignInRequest, AuthSignUpRequest, AuthTokenDto, ChunkPayload, ClaimRef, EventOutcome,
+    ExportKind, ExportResponse, GameplayEventType, GateResultsDto, GateVerdict, GuardianRequest,
+    GuardianResponse, KnowledgeUnitDto, KuLevels, KuState, LearnedKuRecordDto, MindMapEdge,
+    MindMapNode, MindMapNodeStyle, MindMapPayload, MindMapSkipReason, PageSpan, PatchWorldRequest,
+    PlacedBlock, PlayerProgressDto, ProgressSyncRequest, ProgressSyncResponse, QuizAttemptRequest,
+    QuizAttemptResponse, QuizFetchResponse, QuizItemDto, QuizItemResult, ReadingLevel,
+    RegionDetailDto, ReviewsDueResponse, SimplifyRequest, SimplifyResponse, SseEventDto, ToolTier,
     UploadAcceptedDto, VerifiedClaim, WorldCardDto, WorldManifest,
 };
 use emc_core::tiers::{evaluate_tool_tier, is_region_gate_unlocked};
@@ -44,6 +45,7 @@ use emc_worldgen::{
 use indexmap::IndexMap;
 use secrecy::SecretString;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -69,6 +71,8 @@ pub fn is_local_wasm_mode() -> bool {
 struct LocalWorld {
     document_id: String,
     world_id: String,
+    #[serde(default)]
+    owner_user_id: Option<Uuid>,
     title: String,
     theme: WorldTheme,
     seed_display: String,
@@ -102,8 +106,31 @@ struct LocalWorld {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+struct LocalAccountRecord {
+    user_id: Uuid,
+    email: String,
+    display_name: Option<String>,
+    password_salt: String,
+    password_digest: String,
+    #[serde(default)]
+    plan: PlanTier,
+    #[serde(default)]
+    upload_timestamps: Vec<DateTime<Utc>>,
+    #[serde(default)]
+    pro_exception: Option<ProCustomExceptionDto>,
+    #[serde(default)]
+    reset_code: Option<String>,
+    #[serde(default)]
+    reset_expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 struct LocalBackendStore {
     user_id: Uuid,
+    #[serde(default)]
+    active_email: Option<String>,
+    #[serde(default)]
+    accounts: HashMap<String, LocalAccountRecord>,
     #[serde(default)]
     plan: PlanTier,
     #[serde(default)]
@@ -121,6 +148,8 @@ impl Default for LocalBackendStore {
     fn default() -> Self {
         Self {
             user_id: Uuid::new_v4(),
+            active_email: None,
+            accounts: HashMap::new(),
             plan: PlanTier::Free,
             upload_timestamps: Vec::new(),
             pro_exception: None,
@@ -129,6 +158,54 @@ impl Default for LocalBackendStore {
             sha_to_doc: HashMap::new(),
             ku_to_world: HashMap::new(),
             quiz_to_world: HashMap::new(),
+        }
+    }
+}
+
+impl LocalBackendStore {
+    fn active_user_id(&self) -> Uuid {
+        self.active_email
+            .as_deref()
+            .and_then(|e| self.accounts.get(e))
+            .map(|a| a.user_id)
+            .unwrap_or(self.user_id)
+    }
+
+    fn active_plan_and_uploads(
+        &self,
+    ) -> (
+        Uuid,
+        PlanTier,
+        &[DateTime<Utc>],
+        Option<&ProCustomExceptionDto>,
+    ) {
+        if let Some(acct) = self
+            .active_email
+            .as_deref()
+            .and_then(|e| self.accounts.get(e))
+        {
+            (
+                acct.user_id,
+                acct.plan,
+                acct.upload_timestamps.as_slice(),
+                acct.pro_exception.as_ref(),
+            )
+        } else {
+            (
+                self.user_id,
+                self.plan,
+                self.upload_timestamps.as_slice(),
+                self.pro_exception.as_ref(),
+            )
+        }
+    }
+
+    fn world_belongs_to_active_user(&self, w: &LocalWorld) -> bool {
+        let active_uid = self.active_user_id();
+        match w.owner_user_id {
+            Some(owner) => owner == active_uid,
+            // Legacy pre-account worlds belong to the guest user ID
+            None => self.active_email.is_none() || active_uid == self.user_id,
         }
     }
 }
@@ -174,8 +251,57 @@ fn sign_err(code: ErrorCode, custom_body: Option<String>) -> ApiError {
     )))
 }
 
+fn normalize_local_email(raw: &str) -> Result<String, ApiError> {
+    let email = raw.trim().to_ascii_lowercase();
+    let Some((local, domain)) = email.split_once('@') else {
+        return Err(sign_err(
+            ErrorCode::ValidationFailed,
+            Some("Please enter a valid email address.".to_string()),
+        ));
+    };
+    if local.is_empty()
+        || domain.len() < 3
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || email.contains(' ')
+    {
+        return Err(sign_err(
+            ErrorCode::ValidationFailed,
+            Some("Please enter a valid email address.".to_string()),
+        ));
+    }
+    Ok(email)
+}
+
+fn validate_local_password(password: &str) -> Result<(), ApiError> {
+    if password.len() < 8 {
+        return Err(sign_err(
+            ErrorCode::ValidationFailed,
+            Some("Password must be at least 8 characters long.".to_string()),
+        ));
+    }
+    if password.len() > 128 {
+        return Err(sign_err(
+            ErrorCode::ValidationFailed,
+            Some("Password cannot exceed 128 characters.".to_string()),
+        ));
+    }
+    Ok(())
+}
+
+fn hash_local_password(salt: &str, password: &str) -> String {
+    let mut h = Sha256::new();
+    h.update(b"emc_local_pw_v1:");
+    h.update(salt.as_bytes());
+    h.update(b":");
+    h.update(password.as_bytes());
+    hex::encode(h.finalize())
+}
+
 pub fn auth_guest() -> AuthTokenDto {
     with_store(|s| {
+        s.active_email = None;
         s.persist();
         AuthTokenDto {
             access_token: format!("local_wasm_{}", s.user_id.simple()),
@@ -183,17 +309,248 @@ pub fn auth_guest() -> AuthTokenDto {
             expires_in: 86_400 * 30,
             user_id: s.user_id,
             auth_kind: "guest".to_string(),
+            email: None,
+            display_name: None,
         }
     })
 }
 
-pub fn auth_merge(_req: &AuthMergeRequest) -> AuthTokenDto {
+pub fn auth_merge(req: &AuthMergeRequest) -> AuthTokenDto {
     with_store(|s| AuthTokenDto {
-        access_token: format!("local_wasm_{}", s.user_id.simple()),
+        access_token: format!("local_wasm_{}", s.active_user_id().simple()),
         token_type: "Bearer".to_string(),
         expires_in: 86_400 * 30,
-        user_id: s.user_id,
-        auth_kind: "registered".to_string(),
+        user_id: s.active_user_id(),
+        auth_kind: req.method.clone(),
+        email: req.email.clone(),
+        display_name: None,
+    })
+}
+
+pub fn auth_signup(req: &AuthSignUpRequest) -> Result<AuthTokenDto, ApiError> {
+    let email = normalize_local_email(&req.email)?;
+    validate_local_password(&req.password)?;
+    let display_name = req
+        .display_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(64).collect::<String>());
+
+    with_store(|store| {
+        if store.accounts.contains_key(&email) {
+            return Err(sign_err(
+                ErrorCode::ValidationFailed,
+                Some(
+                    "An account with that email already exists. Try signing in instead."
+                        .to_string(),
+                ),
+            ));
+        }
+
+        let migrate_guest = req.migrate_guest_data.unwrap_or(true) && store.active_email.is_none();
+        let new_uid = if migrate_guest {
+            store.user_id
+        } else {
+            Uuid::new_v4()
+        };
+
+        if migrate_guest {
+            let guest_uid = store.user_id;
+            for w in store.worlds.values_mut() {
+                if w.owner_user_id.is_none() || w.owner_user_id == Some(guest_uid) {
+                    w.owner_user_id = Some(new_uid);
+                }
+            }
+            // Rotate guest id so future signed-out guests start fresh
+            store.user_id = Uuid::new_v4();
+        }
+
+        let salt = Uuid::new_v4().simple().to_string();
+        let digest = hash_local_password(&salt, &req.password);
+        let migrated_uploads = if migrate_guest {
+            std::mem::take(&mut store.upload_timestamps)
+        } else {
+            Vec::new()
+        };
+
+        store.accounts.insert(
+            email.clone(),
+            LocalAccountRecord {
+                user_id: new_uid,
+                email: email.clone(),
+                display_name: display_name.clone(),
+                password_salt: salt,
+                password_digest: digest,
+                plan: PlanTier::Free,
+                upload_timestamps: migrated_uploads,
+                pro_exception: None,
+                reset_code: None,
+                reset_expires_at: None,
+            },
+        );
+        store.active_email = Some(email.clone());
+        store.persist();
+
+        Ok(AuthTokenDto {
+            access_token: format!("local_acct_{}", new_uid.simple()),
+            token_type: "Bearer".to_string(),
+            expires_in: 86_400 * 30,
+            user_id: new_uid,
+            auth_kind: "email".to_string(),
+            email: Some(email),
+            display_name,
+        })
+    })
+}
+
+pub fn auth_signin(req: &AuthSignInRequest) -> Result<AuthTokenDto, ApiError> {
+    let email = normalize_local_email(&req.email)?;
+    if req.password.is_empty() {
+        return Err(sign_err(
+            ErrorCode::ValidationFailed,
+            Some("Please enter your password.".to_string()),
+        ));
+    }
+
+    with_store(|store| {
+        let Some(acct) = store.accounts.get(&email).cloned() else {
+            return Err(sign_err(
+                ErrorCode::Unauthenticated,
+                Some("Invalid email or password.".to_string()),
+            ));
+        };
+        let digest = hash_local_password(&acct.password_salt, &req.password);
+        if digest != acct.password_digest {
+            return Err(sign_err(
+                ErrorCode::Unauthenticated,
+                Some("Invalid email or password.".to_string()),
+            ));
+        }
+        store.active_email = Some(email.clone());
+        store.persist();
+
+        Ok(AuthTokenDto {
+            access_token: format!("local_acct_{}", acct.user_id.simple()),
+            token_type: "Bearer".to_string(),
+            expires_in: 86_400 * 30,
+            user_id: acct.user_id,
+            auth_kind: "email".to_string(),
+            email: Some(acct.email),
+            display_name: acct.display_name,
+        })
+    })
+}
+
+pub fn auth_signout() {
+    with_store(|store| {
+        store.active_email = None;
+        store.persist();
+    });
+}
+
+pub fn auth_me() -> AuthMeDto {
+    with_store(|store| {
+        if let Some(acct) = store
+            .active_email
+            .as_deref()
+            .and_then(|e| store.accounts.get(e))
+        {
+            AuthMeDto {
+                user_id: acct.user_id,
+                auth_kind: "email".to_string(),
+                email: Some(acct.email.clone()),
+                display_name: acct.display_name.clone(),
+                is_guest: false,
+            }
+        } else {
+            AuthMeDto {
+                user_id: store.user_id,
+                auth_kind: "guest".to_string(),
+                email: None,
+                display_name: None,
+                is_guest: true,
+            }
+        }
+    })
+}
+
+pub fn request_password_reset(
+    req: &AuthPasswordResetRequest,
+) -> Result<AuthPasswordResetRequestResponse, ApiError> {
+    let email = normalize_local_email(&req.email)?;
+    with_store(|store| {
+        let mut preview = None;
+        if let Some(acct) = store.accounts.get_mut(&email) {
+            let code = format!(
+                "EMC-{}",
+                Uuid::new_v4().simple().to_string()[..8].to_uppercase()
+            );
+            acct.reset_code = Some(code.clone());
+            acct.reset_expires_at = Some(Utc::now() + Duration::minutes(15));
+            preview = Some(code);
+            store.persist();
+        }
+        Ok(AuthPasswordResetRequestResponse {
+            ok: true,
+            message: "If an account exists for that email, a password reset code has been generated and is valid for 15 minutes.".to_string(),
+            expires_in_secs: 900,
+            reset_token_preview: preview,
+        })
+    })
+}
+
+pub fn confirm_password_reset(
+    req: &AuthPasswordResetConfirmRequest,
+) -> Result<AuthTokenDto, ApiError> {
+    let email = normalize_local_email(&req.email)?;
+    validate_local_password(&req.new_password)?;
+    let code = req.reset_token.trim();
+    if code.is_empty() {
+        return Err(sign_err(
+            ErrorCode::ValidationFailed,
+            Some("Please enter your password reset code.".to_string()),
+        ));
+    }
+
+    with_store(|store| {
+        let Some(acct) = store.accounts.get_mut(&email) else {
+            return Err(sign_err(
+                ErrorCode::ValidationFailed,
+                Some("Invalid or expired password reset code.".to_string()),
+            ));
+        };
+        let valid_code = acct
+            .reset_code
+            .as_deref()
+            .is_some_and(|c| c.eq_ignore_ascii_case(code));
+        let not_expired = acct.reset_expires_at.is_some_and(|exp| exp > Utc::now());
+        if !valid_code || !not_expired {
+            return Err(sign_err(
+                ErrorCode::ValidationFailed,
+                Some("Invalid or expired password reset code.".to_string()),
+            ));
+        }
+
+        let new_salt = Uuid::new_v4().simple().to_string();
+        acct.password_salt = new_salt.clone();
+        acct.password_digest = hash_local_password(&new_salt, &req.new_password);
+        acct.reset_code = None;
+        acct.reset_expires_at = None;
+        let uid = acct.user_id;
+        let display_name = acct.display_name.clone();
+        store.active_email = Some(email.clone());
+        store.persist();
+
+        Ok(AuthTokenDto {
+            access_token: format!("local_acct_{}", uid.simple()),
+            token_type: "Bearer".to_string(),
+            expires_in: 86_400 * 30,
+            user_id: uid,
+            auth_kind: "email".to_string(),
+            email: Some(email),
+            display_name,
+        })
     })
 }
 
@@ -211,30 +568,38 @@ pub fn get_plans() -> PlansCatalogResponse {
 pub fn get_billing_entitlement() -> PlanEntitlementDto {
     with_store(|store| {
         let now = Utc::now();
-        let used = count_uploads_in_current_month(&store.upload_timestamps, now);
-        resolve_entitlement(
-            store.user_id,
-            store.plan,
-            used,
-            store.pro_exception.as_ref(),
-            now,
-        )
+        let (uid, plan, stamps, ex) = store.active_plan_and_uploads();
+        let used = count_uploads_in_current_month(stamps, now);
+        resolve_entitlement(uid, plan, used, ex, now)
     })
 }
 
-pub fn update_plan(plan: PlanTier) -> PlanEntitlementDto {
+pub fn update_plan(plan: PlanTier) -> Result<PlanEntitlementDto, ApiError> {
+    if plan != PlanTier::Free {
+        return Err(sign_err(
+            ErrorCode::PaymentRequired,
+            Some(format!(
+                "The {} plan (${}/month) requires completing secure Stripe Checkout before activation.",
+                plan.display_name(),
+                plan.monthly_price_usd()
+            )),
+        ));
+    }
     with_store(|store| {
-        store.plan = plan;
+        if let Some(acct) = store
+            .active_email
+            .as_deref()
+            .and_then(|e| store.accounts.get_mut(e))
+        {
+            acct.plan = PlanTier::Free;
+        } else {
+            store.plan = PlanTier::Free;
+        }
         store.persist();
         let now = Utc::now();
-        let used = count_uploads_in_current_month(&store.upload_timestamps, now);
-        resolve_entitlement(
-            store.user_id,
-            store.plan,
-            used,
-            store.pro_exception.as_ref(),
-            now,
-        )
+        let (uid, plan, stamps, ex) = store.active_plan_and_uploads();
+        let used = count_uploads_in_current_month(stamps, now);
+        Ok(resolve_entitlement(uid, plan, used, ex, now))
     })
 }
 
@@ -263,12 +628,11 @@ pub fn upload_pdf_bytes(
     let ingested = ingest_pdf_bytes(raw_bytes, &opts).map_err(|code| sign_err(code, None))?;
 
     with_store(|store| {
-        // Check duplicate active upload — if an earlier upload wasn't AI-enriched yet
-        // (e.g. previous rate-limit fallback), rebuild it fresh so the user gets full AI quality.
+        // Check duplicate active upload for the ACTIVE account only
         if let Some(existing_doc_id) = store.sha_to_doc.get(&ingested.sha256_hex) {
             if let Some(existing_wid) = store.doc_to_world.get(existing_doc_id) {
                 if let Some(w) = store.worlds.get(existing_wid) {
-                    if !w.deleted && w.ai_enriched {
+                    if !w.deleted && w.ai_enriched && store.world_belongs_to_active_user(w) {
                         return Ok(UploadOutcome::Duplicate(emc_core::DuplicateUploadDto {
                             duplicate: true,
                             existing_document_id: existing_doc_id.clone(),
@@ -282,14 +646,9 @@ pub fn upload_pdf_bytes(
 
         // Enforce the exact same monthly PDF upload limit as the backend!
         let now = Utc::now();
-        let used = count_uploads_in_current_month(&store.upload_timestamps, now);
-        let entitlement = resolve_entitlement(
-            store.user_id,
-            store.plan,
-            used,
-            store.pro_exception.as_ref(),
-            now,
-        );
+        let (active_uid, active_plan, stamps, ex) = store.active_plan_and_uploads();
+        let used = count_uploads_in_current_month(stamps, now);
+        let entitlement = resolve_entitlement(active_uid, active_plan, used, ex, now);
         if entitlement.uploads_used_this_month >= entitlement.effective_monthly_pdf_limit {
             return Err(sign_err(
                 ErrorCode::PlanUploadLimitReached,
@@ -305,13 +664,14 @@ pub fn upload_pdf_bytes(
 
         let document_id = ingested.document_id.clone();
         let world_id = format!("w_{}", Uuid::new_v4().simple());
-        let world = build_local_world(
+        let mut world = build_local_world(
             &document_id,
             &world_id,
             &ingested,
             params.keep_source,
             params.theme_override,
         );
+        world.owner_user_id = Some(active_uid);
 
         let ku_ids: Vec<String> = world.kus.keys().cloned().collect();
         let quiz_ids: Vec<String> = world.quizzes.keys().cloned().collect();
@@ -322,7 +682,15 @@ pub fn upload_pdf_bytes(
             .doc_to_world
             .insert(document_id.clone(), world_id.clone());
         store.sha_to_doc.insert(sha, document_id.clone());
-        store.upload_timestamps.push(now);
+        if let Some(acct) = store
+            .active_email
+            .as_deref()
+            .and_then(|e| store.accounts.get_mut(e))
+        {
+            acct.upload_timestamps.push(now);
+        } else {
+            store.upload_timestamps.push(now);
+        }
         for kid in ku_ids {
             store.ku_to_world.insert(kid, world_id.clone());
         }
@@ -998,7 +1366,7 @@ pub fn list_worlds() -> Vec<WorldCardDto> {
         let mut cards: Vec<WorldCardDto> = s
             .worlds
             .values()
-            .filter(|w| !w.deleted)
+            .filter(|w| !w.deleted && s.world_belongs_to_active_user(w))
             .map(world_to_card)
             .collect();
         cards.sort_by_key(|a| std::cmp::Reverse(a.last_played_at));
@@ -2178,6 +2546,7 @@ fn build_local_world(
     LocalWorld {
         document_id: document_id.to_string(),
         world_id: world_id.to_string(),
+        owner_user_id: None,
         title: ingested.title.clone(),
         theme,
         seed_display: ingested.seed_display.clone(),

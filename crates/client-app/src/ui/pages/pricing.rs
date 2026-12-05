@@ -1,16 +1,20 @@
-//! Monthly Plans & Pricing Screen (`/pricing`).
+//! Monthly Plans & Stripe Hosted Checkout Screen (`/pricing`).
 //! Displays monthly prices and PDF upload limits directly from the canonical `emc_core::plans`
-//! catalog (and `/api/plans` + `/api/billing/me`), matching actual backend enforcement 1:1.
+//! catalog (matching actual server enforcement 1:1).
+//!
+//! Paid plans (`Plus`, `Pro`, `Ultra`) are NEVER activated on click — clicking starts a real
+//! Stripe Hosted Checkout session and plan activation happens strictly via server-verified webhooks.
 
 use crate::state::AuthStore;
 use crate::ui::brand::BrandLockup;
 use crate::ui::primitives::{
     BlockIcon, McButton, McButtonVariant, McChip, McPanel, McProgressBar, McProgressVariant, McSign,
 };
-use emc_core::{plan_catalog, PlanEntitlementDto, PlanSpec, PlanTier};
+use emc_core::{plan_catalog, PlanEntitlementDto, PlanSpec, PlanTier, SubscriptionStatus};
 use emc_engine::TextureLayer;
 use leptos::prelude::*;
 use leptos_router::components::A;
+use leptos_router::hooks::{use_location, use_navigate};
 use wasm_bindgen_futures::spawn_local;
 
 fn plan_icon(tier: PlanTier) -> TextureLayer {
@@ -40,17 +44,31 @@ fn plan_button_variant(tier: PlanTier) -> McButtonVariant {
     }
 }
 
+fn status_chip_tone(status: SubscriptionStatus) -> &'static str {
+    match status {
+        SubscriptionStatus::Active => "xp",
+        SubscriptionStatus::PendingCheckout | SubscriptionStatus::Canceling => "gold",
+        SubscriptionStatus::PastDue
+        | SubscriptionStatus::Canceled
+        | SubscriptionStatus::Incomplete => "red",
+        SubscriptionStatus::Free => "amethyst",
+    }
+}
+
 #[component]
 pub fn PricingPage() -> impl IntoView {
     let auth = expect_context::<AuthStore>();
+    let location = use_location();
+    let navigate = use_navigate();
 
     let plans = RwSignal::new(plan_catalog().plans);
     let entitlement = RwSignal::new(Option::<PlanEntitlementDto>::None);
-    let saving_plan = RwSignal::new(Option::<PlanTier>::None);
+    let busy_plan = RwSignal::new(Option::<PlanTier>::None);
+    let opening_portal = RwSignal::new(false);
     let status_notice = RwSignal::new(Option::<String>::None);
     let error_notice = RwSignal::new(Option::<String>::None);
 
-    Effect::new(move |_| {
+    let load_billing = move || {
         spawn_local(async move {
             if let Ok(api) = auth.ensure_guest_token().await {
                 if let Ok(catalog) = api.get_plans().await {
@@ -61,24 +79,105 @@ pub fn PricingPage() -> impl IntoView {
                 }
             }
         });
+    };
+
+    Effect::new(move |_| {
+        let search = location.search.get();
+        if search.contains("checkout=canceled") {
+            status_notice.set(Some(
+                "Checkout was canceled — no payment was charged and your current plan has not changed."
+                    .to_string(),
+            ));
+        } else if search.contains("checkout=success") {
+            status_notice.set(Some(
+                "Checkout submitted! Waiting for server-verified Stripe webhook confirmation before activating your new plan. Click Refresh Status below if it does not update within a few seconds."
+                    .to_string(),
+            ));
+        }
+        load_billing();
     });
 
-    let select_plan = move |tier: PlanTier| {
-        saving_plan.set(Some(tier));
+    let nav_for_checkout = navigate.clone();
+    let start_plan_action = Callback::new(move |tier: PlanTier| {
         status_notice.set(None);
         error_notice.set(None);
+
+        // Paid plans require a registered account + completed Stripe Hosted Checkout
+        if tier != PlanTier::Free && !auth.is_registered() {
+            error_notice.set(Some(
+                "Please sign in or create an account first so your paid subscription and monthly PDF quota stay linked to your account."
+                    .to_string(),
+            ));
+            nav_for_checkout("/account", Default::default());
+            return;
+        }
+
+        busy_plan.set(Some(tier));
         spawn_local(async move {
             match auth.ensure_guest_token().await {
-                Ok(api) => match api.update_plan(tier).await {
-                    Ok(updated) => {
-                        let msg = format!(
-                            "Active plan switched to {} ({}) — up to {} PDF uploads per month.",
-                            updated.plan_name,
-                            updated.price_display,
-                            updated.effective_monthly_pdf_limit
-                        );
-                        entitlement.set(Some(updated));
-                        status_notice.set(Some(msg));
+                Ok(api) => {
+                    if tier == PlanTier::Free {
+                        match api.update_plan(PlanTier::Free).await {
+                            Ok(updated) => {
+                                entitlement.set(Some(updated));
+                                status_notice.set(Some(
+                                    "Active plan is Free ($0/month) — up to 5 PDF uploads per month."
+                                        .to_string(),
+                                ));
+                            }
+                            Err(err) => {
+                                error_notice.set(Some(err.to_sign_envelope().error.sign_body));
+                            }
+                        }
+                    } else {
+                        let (success_url, cancel_url) = current_checkout_return_urls();
+                        match api
+                            .create_checkout_session(tier, success_url, cancel_url)
+                            .await
+                        {
+                            Ok(session) => {
+                                status_notice.set(Some(format!(
+                                    "Redirecting to secure Stripe Hosted Checkout ({}) for {} (${}/month)…",
+                                    if session.test_mode { "Test Mode" } else { "Live" },
+                                    tier.display_name(),
+                                    tier.monthly_price_usd()
+                                )));
+                                #[cfg(target_arch = "wasm32")]
+                                {
+                                    if let Some(win) = web_sys::window() {
+                                        let _ = win.location().set_href(&session.checkout_url);
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                error_notice.set(Some(err.to_sign_envelope().error.sign_body));
+                            }
+                        }
+                    }
+                }
+                Err(err) => {
+                    error_notice.set(Some(err.to_sign_envelope().error.sign_body));
+                }
+            }
+            busy_plan.set(None);
+        });
+    });
+
+    let open_billing_portal = move || {
+        opening_portal.set(true);
+        error_notice.set(None);
+        spawn_local(async move {
+            let return_url = current_pricing_url();
+            match auth.ensure_guest_token().await {
+                Ok(api) => match api.create_billing_portal_session(return_url).await {
+                    Ok(portal) => {
+                        let _ = &portal.portal_url;
+                        #[cfg(target_arch = "wasm32")]
+                        {
+                            if let Some(win) = web_sys::window() {
+                                let _ = win.location().set_href(&portal.portal_url);
+                            }
+                        }
                     }
                     Err(err) => {
                         error_notice.set(Some(err.to_sign_envelope().error.sign_body));
@@ -88,7 +187,7 @@ pub fn PricingPage() -> impl IntoView {
                     error_notice.set(Some(err.to_sign_envelope().error.sign_body));
                 }
             }
-            saving_plan.set(None);
+            opening_portal.set(false);
         });
     };
 
@@ -98,6 +197,9 @@ pub fn PricingPage() -> impl IntoView {
             <div style="flex:1;" />
             <A href="/" attr:class="mc-btn mc-btn--xp">"⬆ Upload PDF"</A>
             <A href="/library" attr:class="mc-btn">"📚 World Library"</A>
+            <A href="/account" attr:class="mc-btn mc-btn--amethyst">
+                {move || format!("👤 {}", auth.account_label())}
+            </A>
         </header>
 
         <main
@@ -110,18 +212,18 @@ pub fn PricingPage() -> impl IntoView {
             >
                 <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px;">
                     <McChip tone="xp">"MONTHLY PLANS"</McChip>
-                    <McChip tone="gold">"CLEAR PDF LIMITS"</McChip>
-                    <McChip tone="amethyst">"INSTANT ENFORCEMENT"</McChip>
+                    <McChip tone="gold">"SECURE STRIPE CHECKOUT"</McChip>
+                    <McChip tone="amethyst">"SERVER-VERIFIED LIMITS"</McChip>
                 </div>
                 <h1 class="mc-px" style="margin:0 0 8px;font-size:calc(24px * var(--ui-scale));color:#FFFFFF;">
                     "CHOOSE YOUR STUDY WORLD PLAN"
                 </h1>
-                <p style="margin:0;max-width:780px;color:var(--text-on-dark);">
-                    "Every price below is billed monthly with transparent PDF upload limits enforced directly on your account. Upgrade or switch plans anytime."
+                <p style="margin:0;max-width:800px;color:var(--text-on-dark);">
+                    "Every price below is billed monthly with transparent PDF upload limits. Paid plans activate only after completing Stripe Hosted Checkout and server-side webhook verification — no card details are ever stored in E-Minecraft."
                 </p>
             </section>
 
-            // Current account usage & active Pro custom exception banner
+            // Current account usage, subscription status & active Pro custom exception banner
             {move || {
                 entitlement.get().map(|ent| {
                     let pct = if ent.effective_monthly_pdf_limit == 0 {
@@ -141,6 +243,23 @@ pub fn PricingPage() -> impl IntoView {
                         ent.effective_monthly_pdf_limit,
                         ent.uploads_remaining
                     );
+                    let status_tone = status_chip_tone(ent.subscription_status);
+                    let status_text = format!("STATUS: {}", ent.subscription_status.display_label().to_uppercase());
+                    let period_note = ent.current_period_end.map(|dt| {
+                        if ent.cancel_at_period_end {
+                            format!("Ends on {}", dt.format("%Y-%m-%d"))
+                        } else {
+                            format!("Renews {}", dt.format("%Y-%m-%d"))
+                        }
+                    });
+                    let has_paid_sub = ent.plan != PlanTier::Free
+                        || matches!(
+                            ent.subscription_status,
+                            SubscriptionStatus::Active
+                                | SubscriptionStatus::PastDue
+                                | SubscriptionStatus::Canceling
+                        );
+
                     view! {
                         <McPanel style="padding:18px;display:flex;flex-direction:column;gap:12px;" class="mc-fade-up">
                             <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
@@ -151,11 +270,17 @@ pub fn PricingPage() -> impl IntoView {
                                             {format!("CURRENT PLAN: {} — {}", ent.plan_name.to_uppercase(), ent.price_display)}
                                         </div>
                                         <div style="font-size:14px;color:var(--text-muted-on-dark);">
-                                            {format!("Published tier limit: {} PDF uploads/month", ent.published_monthly_pdf_limit)}
+                                            {match period_note {
+                                                Some(p) => format!("Published tier limit: {} PDF uploads/month · {p}", ent.published_monthly_pdf_limit),
+                                                None => format!("Published tier limit: {} PDF uploads/month", ent.published_monthly_pdf_limit),
+                                            }}
                                         </div>
                                     </div>
                                 </div>
-                                <McChip tone="xp">{format!("{} PDFs / month", ent.effective_monthly_pdf_limit)}</McChip>
+                                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                                    <McChip tone=status_tone>{status_text}</McChip>
+                                    <McChip tone="xp">{format!("{} PDFs / month", ent.effective_monthly_pdf_limit)}</McChip>
+                                </div>
                             </div>
 
                             <McProgressBar
@@ -163,6 +288,35 @@ pub fn PricingPage() -> impl IntoView {
                                 variant=bar_variant
                                 label=Signal::derive(move || usage_label.clone())
                             />
+
+                            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                                <McButton
+                                    variant=McButtonVariant::Stone
+                                    on_click=Callback::new(move |_| load_billing())
+                                >
+                                    "↺ Refresh Billing Status"
+                                </McButton>
+                                {has_paid_sub.then(|| view! {
+                                    <McButton
+                                        variant=McButtonVariant::Gold
+                                        disabled=Signal::derive(move || opening_portal.get())
+                                        on_click=Callback::new(move |_| open_billing_portal())
+                                    >
+                                        {move || if opening_portal.get() { "Opening Portal…" } else { "Manage / Cancel in Stripe Portal" }}
+                                    </McButton>
+                                })}
+                                {(!auth.is_registered()).then(|| view! {
+                                    <A href="/account" attr:class="mc-btn mc-btn--amethyst">
+                                        "🔑 Sign In to Upgrade"
+                                    </A>
+                                })}
+                            </div>
+
+                            {ent.last_payment_error.clone().map(|err_txt| view! {
+                                <McSign title="Payment Action Required" error=true role="alert">
+                                    {err_txt}
+                                </McSign>
+                            })}
 
                             {ent.custom_exception.clone().map(|ex| {
                                 let exp_line = ex
@@ -187,8 +341,8 @@ pub fn PricingPage() -> impl IntoView {
                 })
             }}
 
-            {move || status_notice.get().map(|msg| view! { <McSign title="Plan Updated">{msg}</McSign> })}
-            {move || error_notice.get().map(|msg| view! { <McSign title="Plan Update Error" error=true role="alert">{msg}</McSign> })}
+            {move || status_notice.get().map(|msg| view! { <McSign title="Billing Status">{msg}</McSign> })}
+            {move || error_notice.get().map(|msg| view! { <McSign title="Checkout Notice" error=true role="alert">{msg}</McSign> })}
 
             // Monthly Plan Cards Grid
             <section
@@ -197,14 +351,15 @@ pub fn PricingPage() -> impl IntoView {
             >
                 {move || {
                     let active_tier = entitlement.get().map(|e| e.plan).unwrap_or(PlanTier::Free);
-                    let busy_tier = saving_plan.get();
+                    let busy_tier = busy_plan.get();
+                    let signed_in = auth.is_registered();
                     plans
                         .get()
                         .into_iter()
                         .map(|spec: PlanSpec| {
                             let tier = spec.id;
                             let is_current = tier == active_tier;
-                            let is_saving = busy_tier == Some(tier);
+                            let is_busy = busy_tier == Some(tier);
                             let accent = plan_accent(tier);
                             let border_style = if is_current {
                                 format!("padding:18px;display:flex;flex-direction:column;gap:12px;border-top:6px solid {accent};outline:2px solid {accent};")
@@ -218,6 +373,18 @@ pub fn PricingPage() -> impl IntoView {
                                 }
                                 PlanTier::Free => format!("Up to {} PDF uploads / month", spec.monthly_pdf_limit),
                             };
+                            let cta_label = if is_current {
+                                "✓ Current Plan".to_string()
+                            } else if is_busy {
+                                "Starting Checkout…".to_string()
+                            } else if tier == PlanTier::Free {
+                                "Use Free Plan ($0/month)".to_string()
+                            } else if !signed_in {
+                                format!("Sign In to Subscribe ({})", spec.price_display)
+                            } else {
+                                format!("Subscribe via Stripe ({})", spec.price_display)
+                            };
+
                             view! {
                                 <McPanel class="mc-fade-up mc-card-hover" style=border_style>
                                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -264,15 +431,9 @@ pub fn PricingPage() -> impl IntoView {
                                             variant=plan_button_variant(tier)
                                             wide=true
                                             disabled=Signal::derive(move || is_current || busy_tier.is_some())
-                                            on_click=Callback::new(move |_| select_plan(tier))
+                                            on_click=Callback::new(move |_| start_plan_action.run(tier))
                                         >
-                                            {if is_current {
-                                                "✓ Current Plan".to_string()
-                                            } else if is_saving {
-                                                "Updating…".to_string()
-                                            } else {
-                                                format!("Select {} ({})", spec.name, spec.price_display)
-                                            }}
+                                            {cta_label}
                                         </McButton>
                                     </div>
                                 </McPanel>
@@ -288,4 +449,32 @@ pub fn PricingPage() -> impl IntoView {
             </McSign>
         </main>
     }
+}
+
+fn current_pricing_url() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window()
+            .and_then(|w| w.location().origin().ok())
+            .map(|origin| format!("{origin}/pricing"))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        None
+    }
+}
+
+fn current_checkout_return_urls() -> (Option<String>, Option<String>) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(origin) = web_sys::window().and_then(|w| w.location().origin().ok()) {
+            return (
+                Some(format!(
+                    "{origin}/pricing?checkout=success&session_id={{CHECKOUT_SESSION_ID}}"
+                )),
+                Some(format!("{origin}/pricing?checkout=canceled")),
+            );
+        }
+    }
+    (None, None)
 }

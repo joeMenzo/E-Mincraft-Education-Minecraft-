@@ -20,6 +20,8 @@ pub struct JwtClaims {
     pub auth_kind: String,
     pub exp: usize,
     pub iat: usize,
+    #[serde(default)]
+    pub ver: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -27,6 +29,7 @@ pub struct AuthContext {
     pub user_id: Uuid,
     pub auth_kind: String,
     pub clock_offset_secs: i64,
+    pub raw_token: String,
 }
 
 impl AuthContext {
@@ -39,12 +42,22 @@ impl AuthContext {
 }
 
 pub fn issue_jwt(user_id: Uuid, auth_kind: &str, secret: &str) -> AppResult<String> {
+    issue_jwt_with_version(user_id, auth_kind, 0, secret)
+}
+
+pub fn issue_jwt_with_version(
+    user_id: Uuid,
+    auth_kind: &str,
+    session_version: u64,
+    secret: &str,
+) -> AppResult<String> {
     let now = Utc::now().timestamp().max(0) as usize;
     let claims = JwtClaims {
         sub: user_id,
         auth_kind: auth_kind.to_string(),
         iat: now,
         exp: now + (TOKEN_TTL_SECS as usize),
+        ver: session_version,
     };
     encode(
         &Header::default(),
@@ -99,13 +112,18 @@ impl FromRequestParts<AppState> for AuthContext {
         let token = auth_header
             .strip_prefix("Bearer ")
             .or_else(|| auth_header.strip_prefix("bearer "))
-            .ok_or_else(|| AppError::new(ErrorCode::Unauthenticated))?;
+            .ok_or_else(|| AppError::new(ErrorCode::Unauthenticated))?
+            .trim();
 
-        let claims = verify_jwt(token.trim(), &state.config.jwt_secret)?;
+        if state.inner.revoked_tokens.read().contains(token) {
+            return Err(AppError::new(ErrorCode::Unauthenticated));
+        }
 
-        // Check if user account was deleted
+        let claims = verify_jwt(token, &state.config.jwt_secret)?;
+
+        // Check if user account was deleted or session was invalidated (e.g. password reset)
         if let Some(u) = state.inner.users.read().get(&claims.sub) {
-            if u.deleted_at.is_some() {
+            if u.deleted_at.is_some() || u.session_version != claims.ver {
                 return Err(AppError::new(ErrorCode::Unauthenticated));
             }
         }
@@ -126,6 +144,7 @@ impl FromRequestParts<AppState> for AuthContext {
             user_id: claims.sub,
             auth_kind: claims.auth_kind,
             clock_offset_secs,
+            raw_token: token.to_string(),
         })
     }
 }

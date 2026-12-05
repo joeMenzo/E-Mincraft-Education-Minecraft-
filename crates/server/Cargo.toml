@@ -56,5 +56,6 @@ zeroize.workspace = true
 aes-gcm.workspace = true
 argon2.workspace = true
 jsonwebtoken.workspace = true
+reqwest.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true

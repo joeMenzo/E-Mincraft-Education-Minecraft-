@@ -22,6 +22,13 @@ pub struct AppConfig {
     pub static_dir: Option<String>,
     pub cors_origins: Vec<String>,
     pub admin_api_key: Option<String>,
+    pub stripe_secret_key: Option<String>,
+    pub stripe_webhook_secret: Option<String>,
+    pub stripe_price_plus: Option<String>,
+    pub stripe_price_pro: Option<String>,
+    pub stripe_price_ultra: Option<String>,
+    pub stripe_api_base: String,
+    pub public_app_url: String,
 }
 
 impl Default for AppConfig {
@@ -136,6 +143,36 @@ impl AppConfig {
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
+        let stripe_secret_key = env::var("STRIPE_SECRET_KEY")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let stripe_webhook_secret = env::var("STRIPE_WEBHOOK_SECRET")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let stripe_price_plus = env::var("STRIPE_PRICE_PLUS")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let stripe_price_pro = env::var("STRIPE_PRICE_PRO")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let stripe_price_ultra = env::var("STRIPE_PRICE_ULTRA")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let stripe_api_base = env::var("STRIPE_API_BASE")
+            .ok()
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "https://api.stripe.com/v1".to_string());
+        let public_app_url = env::var("EMC_PUBLIC_APP_URL")
+            .ok()
+            .map(|s| s.trim().trim_end_matches('/').to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| public_base_url.trim_end_matches('/').to_string());
 
         Self {
             env_name,
@@ -158,11 +195,45 @@ impl AppConfig {
             static_dir,
             cors_origins,
             admin_api_key,
+            stripe_secret_key,
+            stripe_webhook_secret,
+            stripe_price_plus,
+            stripe_price_pro,
+            stripe_price_ultra,
+            stripe_api_base,
+            public_app_url,
         }
     }
 
     pub fn is_production(&self) -> bool {
         self.env_name.eq_ignore_ascii_case("production")
+    }
+
+    pub fn is_stripe_checkout_configured(&self) -> bool {
+        self.stripe_secret_key
+            .as_deref()
+            .is_some_and(|k| !k.is_empty())
+    }
+
+    pub fn stripe_price_id_for(&self, plan: emc_core::PlanTier) -> Option<&str> {
+        match plan {
+            emc_core::PlanTier::Plus => self.stripe_price_plus.as_deref(),
+            emc_core::PlanTier::Pro => self.stripe_price_pro.as_deref(),
+            emc_core::PlanTier::Ultra => self.stripe_price_ultra.as_deref(),
+            emc_core::PlanTier::Free => None,
+        }
+    }
+
+    pub fn plan_for_stripe_price_id(&self, price_id: &str) -> Option<emc_core::PlanTier> {
+        if self.stripe_price_plus.as_deref() == Some(price_id) {
+            Some(emc_core::PlanTier::Plus)
+        } else if self.stripe_price_pro.as_deref() == Some(price_id) {
+            Some(emc_core::PlanTier::Pro)
+        } else if self.stripe_price_ultra.as_deref() == Some(price_id) {
+            Some(emc_core::PlanTier::Ultra)
+        } else {
+            None
+        }
     }
 
     /// Fails fast in production if dev-default secrets are left configured (`REV-005`).

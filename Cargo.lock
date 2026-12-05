@@ -1101,6 +1101,7 @@ dependencies = [
  "rand 0.8.8",
  "rand_chacha",
  "rand_core 0.6.4",
+ "reqwest",
  "secrecy",
  "serde",
  "serde_json",

@@ -148,6 +148,9 @@ pub fn LandingPage() -> impl IntoView {
             <div style="flex:1;" />
             <A href="/pricing" attr:class="mc-btn mc-btn--gold">"💎 Plans"</A>
             <A href="/library" attr:class="mc-btn">"📚 World Library"</A>
+            <A href="/account" attr:class="mc-btn mc-btn--amethyst">
+                {move || format!("👤 {}", auth.account_label())}
+            </A>
             <A href="/dev/design-tokens" attr:class="mc-btn">"🎨 Gallery"</A>
             <McIconButton
                 aria_label="Toggle master mute"
@@ -170,7 +173,11 @@ pub fn LandingPage() -> impl IntoView {
             >
                 <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:14px;">
                     <McChip tone="xp">"100% FULL-DOCUMENT GUARANTEE"</McChip>
-                    <McChip tone="gold">"ENGLISH & العربية SUPPORTED"</McChip>
+                    <McChip tone="gold">
+                        <span>"ENGLISH & "</span>
+                        <span dir="rtl" lang="ar" class="mc-ar-inline">"العربية"</span>
+                        <span>" SUPPORTED"</span>
+                    </McChip>
                     <McChip tone="amethyst">"AI SUMMARIES & QUIZZES"</McChip>
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:14px;">
@@ -211,7 +218,7 @@ pub fn LandingPage() -> impl IntoView {
                         <BlockIcon layer=TextureLayer::KnowledgeOre size_px=36 bob=true />
                         <div>
                             <div class="mc-px" style="color:var(--xp-green);">"3. MINE & LEARN"</div>
-                            <div style="font-size:13px;color:var(--text-muted-on-dark);">"Explanations, maps & quizzes"</div>
+                            <div style="font-size:13px;color:var(--text-muted-on-dark);">"Explanations, flash cards & quizzes"</div>
                         </div>
                     </div>
                 </div>

@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod billing;
 pub mod config;
 pub mod error;
 pub mod routes;
@@ -57,6 +58,7 @@ pub async fn run_demo_loop() -> anyhow::Result<()> {
         user_id,
         auth_kind: "guest".to_string(),
         clock_offset_secs: 0,
+        raw_token: String::new(),
     };
 
     // 1. Ingest & build 50-page photosynthesis world

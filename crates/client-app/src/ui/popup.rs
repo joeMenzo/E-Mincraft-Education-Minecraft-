@@ -7,15 +7,15 @@
 //! - 120ms pop entrance, Enchanting-Glyph skeleton, focus trap, E/Esc close, per-KU tab memory.
 
 use crate::state::{AuthStore, PopupSource, WorldSessionStore};
+use crate::ui::flashcards::FlashCardsView;
 use crate::ui::focus::{
     capture_active_element, focus_first_in_container, is_text_input_focused, restore_focus,
     trap_tab_in_container,
 };
-use crate::ui::mindmap::MindMapView;
 use crate::ui::primitives::{McButton, McButtonVariant, McChip, McDirtHeader, McSign};
 use crate::ui::quiz::QuizTabView;
 use emc_core::{
-    GameplayEventType, KnowledgeUnitDto, MindMapPayload, PopupTab, ReadingLevel, SimplifyRequest,
+    GameplayEventType, KnowledgeUnitDto, PopupTab, ReadingLevel, SimplifyRequest,
     AI_DISCLOSURE_TEXT,
 };
 use emc_engine::{play_global_sound, SoundCue, TextureLayer};
@@ -32,8 +32,8 @@ pub fn KnowledgePopupModal(
     let modal_ref = NodeRef::<leptos::html::Div>::new();
     let prev_focus = StoredValue::new_local(None::<web_sys::HtmlElement>);
     let simplifying = RwSignal::new(false);
-    let loading_mm = RwSignal::new(false);
     let lock_warning = RwSignal::new(false);
+    let _ = on_open_atlas;
 
     #[cfg(feature = "p1-librarian")]
     let librarian_q = RwSignal::new(String::new());
@@ -57,7 +57,7 @@ pub fn KnowledgePopupModal(
         }
     });
 
-    // Fetch missing KU or MindMap on demand when popup opens
+    // Fetch missing KU on demand when popup opens
     Effect::new(move |_| {
         let Some(active) = session.active_popup.get() else {
             return;
@@ -66,33 +66,13 @@ pub fn KnowledgePopupModal(
             let kid = ku_id.clone();
             let has_ku = session.kus.get_untracked().contains_key(&kid);
             if !has_ku {
-                let kid2 = kid.clone();
                 spawn_local(async move {
                     let api = auth.api_client();
-                    if let Ok(ku) = api.get_ku(&kid2, None).await {
+                    if let Ok(ku) = api.get_ku(&kid, None).await {
                         session.kus.update(|m| {
-                            m.insert(kid2, ku);
+                            m.insert(kid, ku);
                         });
                     }
-                });
-            }
-            let ku_mm_avail = session
-                .kus
-                .get_untracked()
-                .get(&kid)
-                .map(|k| k.mindmap_available)
-                .unwrap_or(false);
-            let has_mm = session.mindmaps.get_untracked().contains_key(&kid);
-            if ku_mm_avail && !has_mm {
-                loading_mm.set(true);
-                spawn_local(async move {
-                    let api = auth.api_client();
-                    if let Ok(mm) = api.get_mindmap(&kid).await {
-                        session.mindmaps.update(|m| {
-                            m.insert(kid, mm);
-                        });
-                    }
-                    loading_mm.set(false);
                 });
             }
         }
@@ -181,23 +161,8 @@ pub fn KnowledgePopupModal(
                 }
             });
 
-            let kid_mm_check = ku_id_opt.clone();
-            let show_mindmap_sig = Signal::derive(move || {
-                let Some(ref kid) = kid_mm_check else {
-                    return false;
-                };
-                let mm_avail = session
-                    .kus
-                    .get()
-                    .get(kid)
-                    .map(|k| k.mindmap_available)
-                    .unwrap_or(false);
-                let skipped = matches!(
-                    session.mindmaps.get().get(kid),
-                    Some(MindMapPayload::Skipped { .. })
-                );
-                mm_avail && !skipped
-            });
+            let kid_fc_check = ku_id_opt.clone();
+            let show_flashcards_sig = Signal::derive(move || kid_fc_check.is_some());
 
             let kid_quiz_check = ku_id_opt.clone();
             let show_quiz_sig = Signal::derive(move || {
@@ -299,19 +264,19 @@ pub fn KnowledgePopupModal(
                                 }
                             })}
 
-                            // FR-602/603: Mind Map tab is COMPLETELY OMITTED from DOM when unavailable!
+                            // Flash Cards tab (replaces Mind Map inside Knowledge Popups)
                             {move || {
-                                show_mindmap_sig.get().then(|| {
+                                show_flashcards_sig.get().then(|| {
                                     let k = kid_tab_map.clone();
                                     view! {
                                         <button
                                             type="button"
                                             class="mc-tab"
                                             role="tab"
-                                            data-testid="tab-mindmap"
+                                            data-testid="tab-flashcards"
                                             aria-selected=move || if session.active_popup_tab.get() == PopupTab::Mindmap { "true" } else { "false" }
                                             on:click=move |_| switch_tab(k.clone(), PopupTab::Mindmap)
-                                        >"🗺 Mind Map"</button>
+                                        >"🃏 Flash Cards"</button>
                                     }
                                 })
                             }}
@@ -427,39 +392,29 @@ pub fn KnowledgePopupModal(
                                 }
                             })}
 
-                            // 2. Mind Map panel (only rendered when available & selected)
+                            // 2. Flash Cards panel (replaces Mind Map)
                             {kid_for_mm.map(|kid| {
+                                let kid_for_quiz_jump = kid.clone();
                                 view! {
                                     <div style=move || {
-                                        if session.active_popup_tab.get() == PopupTab::Mindmap && show_mindmap_sig.get() {
+                                        if session.active_popup_tab.get() == PopupTab::Mindmap && show_flashcards_sig.get() {
                                             "display:block;"
                                         } else {
                                             "display:none;"
                                         }
                                     }>
                                         {move || {
-                                            if session.active_popup_tab.get() != PopupTab::Mindmap || !show_mindmap_sig.get() {
+                                            if session.active_popup_tab.get() != PopupTab::Mindmap || !show_flashcards_sig.get() {
                                                 return view! { <div /> }.into_any();
                                             }
-                                            let mm_opt = session.mindmaps.get().get(&kid).cloned();
-                                            if loading_mm.get() {
+                                            let ku_opt = session.kus.get().get(&kid).cloned();
+                                            if let Some(ku) = ku_opt {
+                                                let k_jump = kid_for_quiz_jump.clone();
                                                 view! {
-                                                    <div class="mc-glyph-skeleton" aria-busy="true">
-                                                        <div class="mc-glyph-bar">"❖ ⟐ ◈ ⬡ ❖"</div>
-                                                        <div class="mc-glyph-bar">"⬡ ◈ ❖ ⟐"</div>
-                                                    </div>
-                                                }.into_any()
-                                            } else if let Some(mm) = mm_opt {
-                                                view! {
-                                                    <MindMapView
-                                                        payload=mm
-                                                        on_open_ku=Callback::new(move |target_ku| {
-                                                            session.open_ku_popup(target_ku, TextureLayer::KnowledgeOre, None, None);
-                                                        })
-                                                        on_open_atlas=Callback::new(move |()| {
-                                                            if let Some(cb) = on_open_atlas {
-                                                                cb.run(());
-                                                            }
+                                                    <FlashCardsView
+                                                        ku=ku
+                                                        on_go_to_quiz=Callback::new(move |()| {
+                                                            switch_tab(Some(k_jump.clone()), PopupTab::Quiz);
                                                         })
                                                     />
                                                 }.into_any()

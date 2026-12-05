@@ -84,6 +84,10 @@
       "sign_title": "Monthly PDF Limit Reached!",
       "sign_body": "You have used all PDF uploads included in your current monthly plan. Visit Plans to upgrade for more monthly PDF uploads."
     },
+    "PAYMENT_REQUIRED": {
+      "sign_title": "Checkout Required!",
+      "sign_body": "Paid plans (Plus, Pro, Ultra) require completing secure Stripe Checkout before activation."
+    },
     "RATE_LIMITED": {
       "sign_title": "Catch Your Breath, Miner!",
       "sign_body": "You're sending requests too quickly. Wait a moment before swinging your pickaxe again."

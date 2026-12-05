@@ -5,7 +5,7 @@ use emc_core::{
     count_uploads_in_current_month, resolve_entitlement, validate_pro_exception_request,
     AdvancementDto, AnalyticsEventItem, ErrorCode, GrantProExceptionRequest, KnowledgeUnitDto,
     MasterySchedule, MindMapPayload, PlanEntitlementDto, PlanTier, PlayerProgressDto,
-    ProCustomExceptionDto, QuizItemDto, SseEventDto, ToolTier, WorldManifest,
+    ProCustomExceptionDto, QuizItemDto, SseEventDto, SubscriptionStatus, ToolTier, WorldManifest,
 };
 use emc_pdf::IngestedDocument;
 use emc_pipeline::PipelineOrchestrator;
@@ -22,13 +22,38 @@ pub struct UserRecord {
     pub auth_kind: String,
     pub device_fingerprint: Option<String>,
     pub email: Option<String>,
+    pub display_name: Option<String>,
     pub password_argon2: Option<String>,
     pub plan: String,
+    pub session_version: u64,
     pub age_bracket: Option<String>,
     pub guardian_consent_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub deleted_at: Option<DateTime<Utc>>,
     pub purge_after: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PasswordResetRecord {
+    pub token_sha256: String,
+    pub user_id: Uuid,
+    pub email: String,
+    pub expires_at: DateTime<Utc>,
+    pub used_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SubscriptionRecord {
+    pub user_id: Uuid,
+    pub status: SubscriptionStatus,
+    pub stripe_customer_id: Option<String>,
+    pub stripe_subscription_id: Option<String>,
+    pub last_checkout_session: Option<String>,
+    pub pending_checkout_plan: Option<PlanTier>,
+    pub cancel_at_period_end: bool,
+    pub current_period_end: Option<DateTime<Utc>>,
+    pub last_payment_error: Option<String>,
+    pub updated_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +139,10 @@ pub struct InMemoryStore {
     pub rate_windows: RwLock<HashMap<(Uuid, String), Vec<Instant>>>,
     pub pro_exceptions: RwLock<HashMap<Uuid, ProCustomExceptionDto>>,
     pub monthly_uploads: RwLock<HashMap<Uuid, Vec<DateTime<Utc>>>>,
+    pub revoked_tokens: RwLock<HashSet<String>>,
+    pub password_resets: RwLock<HashMap<String, PasswordResetRecord>>,
+    pub subscriptions: RwLock<HashMap<Uuid, SubscriptionRecord>>,
+    pub processed_stripe_events: RwLock<HashSet<String>>,
 }
 
 #[derive(Clone)]
@@ -330,7 +359,16 @@ impl AppState {
             .map(|stamps| count_uploads_in_current_month(stamps, now))
             .unwrap_or(0);
         let exception = self.inner.pro_exceptions.read().get(&user_id).cloned();
-        resolve_entitlement(user_id, plan, used, exception.as_ref(), now)
+        let mut ent = resolve_entitlement(user_id, plan, used, exception.as_ref(), now);
+        ent.checkout_configured = self.config.is_stripe_checkout_configured();
+        if let Some(sub) = self.inner.subscriptions.read().get(&user_id).cloned() {
+            ent.subscription_status = sub.status;
+            ent.cancel_at_period_end = sub.cancel_at_period_end;
+            ent.current_period_end = sub.current_period_end;
+            ent.pending_checkout_plan = sub.pending_checkout_plan;
+            ent.last_payment_error = sub.last_payment_error;
+        }
+        ent
     }
 
     pub fn set_user_plan(
@@ -346,8 +384,10 @@ impl AppState {
                 auth_kind: "guest".to_string(),
                 device_fingerprint: None,
                 email: None,
+                display_name: None,
                 password_argon2: None,
                 plan: PlanTier::Free.as_str().to_string(),
+                session_version: 0,
                 age_bracket: None,
                 guardian_consent_at: None,
                 created_at: now,
@@ -357,6 +397,89 @@ impl AppState {
             user.plan = plan.as_str().to_string();
         }
         self.resolve_user_entitlement(user_id, now)
+    }
+
+    pub fn record_pending_checkout(
+        &self,
+        user_id: Uuid,
+        plan: PlanTier,
+        session_id: String,
+        now: DateTime<Utc>,
+    ) {
+        let mut subs = self.inner.subscriptions.write();
+        let entry = subs.entry(user_id).or_insert_with(|| SubscriptionRecord {
+            user_id,
+            status: SubscriptionStatus::PendingCheckout,
+            stripe_customer_id: None,
+            stripe_subscription_id: None,
+            last_checkout_session: None,
+            pending_checkout_plan: None,
+            cancel_at_period_end: false,
+            current_period_end: None,
+            last_payment_error: None,
+            updated_at: now,
+        });
+        entry.last_checkout_session = Some(session_id);
+        entry.pending_checkout_plan = Some(plan);
+        if entry.status == SubscriptionStatus::Free || entry.status == SubscriptionStatus::Canceled
+        {
+            entry.status = SubscriptionStatus::PendingCheckout;
+        }
+        entry.updated_at = now;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_verified_subscription_update(
+        &self,
+        user_id: Uuid,
+        plan: PlanTier,
+        status: SubscriptionStatus,
+        stripe_customer_id: Option<String>,
+        stripe_subscription_id: Option<String>,
+        checkout_session_id: Option<String>,
+        cancel_at_period_end: bool,
+        current_period_end: Option<DateTime<Utc>>,
+        last_payment_error: Option<String>,
+        now: DateTime<Utc>,
+    ) -> PlanEntitlementDto {
+        {
+            let mut subs = self.inner.subscriptions.write();
+            let entry = subs.entry(user_id).or_insert_with(|| SubscriptionRecord {
+                user_id,
+                status,
+                stripe_customer_id: None,
+                stripe_subscription_id: None,
+                last_checkout_session: None,
+                pending_checkout_plan: None,
+                cancel_at_period_end: false,
+                current_period_end: None,
+                last_payment_error: None,
+                updated_at: now,
+            });
+            entry.status = status;
+            if let Some(cid) = stripe_customer_id {
+                entry.stripe_customer_id = Some(cid);
+            }
+            if let Some(sid) = stripe_subscription_id {
+                entry.stripe_subscription_id = Some(sid);
+            }
+            if let Some(csid) = checkout_session_id {
+                entry.last_checkout_session = Some(csid);
+            }
+            if matches!(
+                status,
+                SubscriptionStatus::Active | SubscriptionStatus::Canceled
+            ) {
+                entry.pending_checkout_plan = None;
+            }
+            entry.cancel_at_period_end = cancel_at_period_end;
+            if current_period_end.is_some() {
+                entry.current_period_end = current_period_end;
+            }
+            entry.last_payment_error = last_payment_error;
+            entry.updated_at = now;
+        }
+        self.set_user_plan(user_id, plan, now)
     }
 
     pub fn record_monthly_upload(&self, user_id: Uuid, at: DateTime<Utc>) {

@@ -5,6 +5,21 @@ use emc_core::ToolTier;
 use emc_engine::{pickaxe_svg_markup, play_global_sound, ProceduralAtlas, SoundCue, TextureLayer};
 use leptos::prelude::*;
 
+/// Returns `true` when `text` contains any Arabic character so short titles, chips,
+/// and inline labels switch to proper connected Arabic shaping without letter-spacing.
+pub fn contains_arabic(text: &str) -> bool {
+    text.chars().any(|ch| {
+        matches!(
+            ch,
+            '\u{0600}'..='\u{06FF}'
+                | '\u{0750}'..='\u{077F}'
+                | '\u{08A0}'..='\u{08FF}'
+                | '\u{FB50}'..='\u{FDFF}'
+                | '\u{FE70}'..='\u{FEFF}'
+        )
+    })
+}
+
 /// Returns `true` when `text` contains Arabic/RTL script so the UI automatically switches
 /// to native right-to-left typography (`dir="rtl"` + `.mc-rtl`).
 pub fn is_rtl_text(text: &str) -> bool {
@@ -26,7 +41,7 @@ pub fn is_rtl_text(text: &str) -> bool {
             alpha += 1;
         }
     }
-    rtl >= 3 && (rtl * 5 >= alpha.max(1))
+    rtl >= 2 && (rtl * 5 >= alpha.max(1))
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -162,7 +177,29 @@ pub fn McDirtHeader(
     view! {
         <div class="mc-dirt-header">
             <BlockIcon layer=icon size_px=32 bob=bob_icon />
-            <h2 class="mc-dirt-header__title" id=title_id>
+            <h2
+                class=move || {
+                    let t = title.get();
+                    if contains_arabic(&t) || is_rtl_text(&t) {
+                        "mc-dirt-header__title mc-rtl"
+                    } else {
+                        "mc-dirt-header__title"
+                    }
+                }
+                dir=move || {
+                    let t = title.get();
+                    if contains_arabic(&t) || is_rtl_text(&t) {
+                        "rtl"
+                    } else {
+                        "ltr"
+                    }
+                }
+                lang=move || {
+                    let t = title.get();
+                    if contains_arabic(&t) { "ar" } else { "en" }
+                }
+                id=title_id
+            >
                 {move || title.get()}
             </h2>
             {on_close.map(|cb| {
@@ -211,7 +248,24 @@ pub fn McSign(
     };
     view! {
         <div class=cls role=role>
-            {title.map(|t| view! { <div class="mc-sign__title">{t}</div> })}
+            {title.map(|t| {
+                let is_ar = contains_arabic(&t);
+                let rtl = is_ar || is_rtl_text(&t);
+                let title_cls = if rtl {
+                    "mc-sign__title mc-rtl"
+                } else {
+                    "mc-sign__title"
+                };
+                view! {
+                    <div
+                        class=title_cls
+                        dir=if rtl { "rtl" } else { "ltr" }
+                        lang=if is_ar { "ar" } else { "en" }
+                    >
+                        {t}
+                    </div>
+                }
+            })}
             <div>{children()}</div>
         </div>
     }

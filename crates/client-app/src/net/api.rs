@@ -2,7 +2,10 @@
 
 use emc_core::{
     AdvancementDto, AnalyticsBatchDto, AskLibrarianRequest, AskLibrarianResponse, AuthGuestRequest,
-    AuthMergeRequest, AuthTokenDto, DuplicateUploadDto, ErrorCode, ExportKind, ExportRequest,
+    AuthMeDto, AuthMergeRequest, AuthPasswordResetConfirmRequest, AuthPasswordResetRequest,
+    AuthPasswordResetRequestResponse, AuthSignInRequest, AuthSignUpRequest, AuthTokenDto,
+    BillingPortalResponse, CheckoutSessionResponse, CreateBillingPortalRequest,
+    CreateCheckoutSessionRequest, DuplicateUploadDto, ErrorCode, ExportKind, ExportRequest,
     ExportResponse, GuardianRequest, GuardianResponse, KnowledgeUnitDto, MindMapPayload,
     PatchWorldRequest, PlanEntitlementDto, PlanTier, PlansCatalogResponse, PlayerProgressDto,
     ProgressSyncRequest, ProgressSyncResponse, QuizAttemptRequest, QuizAttemptResponse,
@@ -187,6 +190,65 @@ impl ApiClient {
             return Ok(crate::net::local_backend::auth_merge(req));
         }
         self.send_json("POST", "/api/auth/merge", Some(req)).await
+    }
+
+    /// `POST /api/auth/signup`
+    pub async fn auth_signup(&self, req: &AuthSignUpRequest) -> Result<AuthTokenDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::auth_signup(req);
+        }
+        self.send_json("POST", "/api/auth/signup", Some(req)).await
+    }
+
+    /// `POST /api/auth/signin`
+    pub async fn auth_signin(&self, req: &AuthSignInRequest) -> Result<AuthTokenDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::auth_signin(req);
+        }
+        self.send_json("POST", "/api/auth/signin", Some(req)).await
+    }
+
+    /// `POST /api/auth/signout`
+    pub async fn auth_signout(&self) -> Result<(), ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            crate::net::local_backend::auth_signout();
+            return Ok(());
+        }
+        let _ = self.send_empty_status("POST", "/api/auth/signout").await?;
+        Ok(())
+    }
+
+    /// `GET /api/auth/me`
+    pub async fn auth_me(&self) -> Result<AuthMeDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return Ok(crate::net::local_backend::auth_me());
+        }
+        self.send_json::<(), _>("GET", "/api/auth/me", None).await
+    }
+
+    /// `POST /api/auth/password-reset/request`
+    pub async fn request_password_reset(
+        &self,
+        email: String,
+    ) -> Result<AuthPasswordResetRequestResponse, ApiError> {
+        let req = AuthPasswordResetRequest { email };
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::request_password_reset(&req);
+        }
+        self.send_json("POST", "/api/auth/password-reset/request", Some(&req))
+            .await
+    }
+
+    /// `POST /api/auth/password-reset/confirm`
+    pub async fn confirm_password_reset(
+        &self,
+        req: &AuthPasswordResetConfirmRequest,
+    ) -> Result<AuthTokenDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return crate::net::local_backend::confirm_password_reset(req);
+        }
+        self.send_json("POST", "/api/auth/password-reset/confirm", Some(req))
+            .await
     }
 
     /// `DELETE /api/users/me/data`
@@ -575,13 +637,68 @@ impl ApiClient {
             .await
     }
 
-    /// `PUT /api/billing/plan`
+    /// `PUT /api/billing/plan` (Free downgrade only; paid tiers require Stripe Checkout)
     pub async fn update_plan(&self, plan: PlanTier) -> Result<PlanEntitlementDto, ApiError> {
         if crate::net::local_backend::is_local_wasm_mode() {
-            return Ok(crate::net::local_backend::update_plan(plan));
+            return crate::net::local_backend::update_plan(plan);
         }
         let body = UpdatePlanRequest { plan };
         self.send_json("PUT", "/api/billing/plan", Some(&body))
+            .await
+    }
+
+    /// `POST /api/billing/checkout-session` (or Vercel `/api/billing/checkout` in standalone WASM mode)
+    pub async fn create_checkout_session(
+        &self,
+        plan: PlanTier,
+        success_url: Option<String>,
+        cancel_url: Option<String>,
+    ) -> Result<CheckoutSessionResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            let me = crate::net::local_backend::auth_me();
+            let Some(email) = me.email.filter(|e| !e.is_empty()) else {
+                return Err(ApiError::Sign(Box::new(SignErrorEnvelope::from_code(
+                    ErrorCode::Forbidden,
+                    Some("Please sign up or sign in to a registered account before starting Stripe Checkout.".to_string()),
+                    "en",
+                    "local-checkout-auth",
+                ))));
+            };
+            let payload = serde_json::json!({
+                "plan": plan,
+                "email": email,
+                "user_id": me.user_id,
+                "success_url": success_url,
+                "cancel_url": cancel_url,
+            });
+            return self
+                .send_json("POST", "/api/billing/checkout", Some(&payload))
+                .await;
+        }
+        let req = CreateCheckoutSessionRequest {
+            plan,
+            success_url,
+            cancel_url,
+        };
+        self.send_json("POST", "/api/billing/checkout-session", Some(&req))
+            .await
+    }
+
+    /// `POST /api/billing/portal-session`
+    pub async fn create_billing_portal_session(
+        &self,
+        return_url: Option<String>,
+    ) -> Result<BillingPortalResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return Err(ApiError::Sign(Box::new(SignErrorEnvelope::from_code(
+                ErrorCode::PaymentRequired,
+                Some("Stripe Billing Portal requires an attached emc-server backend with an active Stripe subscription.".to_string()),
+                "en",
+                "local-portal",
+            ))));
+        }
+        let req = CreateBillingPortalRequest { return_url };
+        self.send_json("POST", "/api/billing/portal-session", Some(&req))
             .await
     }
 
@@ -629,6 +746,7 @@ async fn parse_error_response(resp: gloo_net::http::Response) -> ApiError {
     }
     let code = match status {
         401 => ErrorCode::Unauthenticated,
+        402 => ErrorCode::PaymentRequired,
         403 => ErrorCode::Forbidden,
         404 => ErrorCode::NotFound,
         409 => ErrorCode::RevisionConflict,

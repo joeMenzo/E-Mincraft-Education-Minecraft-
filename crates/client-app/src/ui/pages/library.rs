@@ -46,6 +46,9 @@ pub fn WorldLibraryPage() -> impl IntoView {
             <div style="flex:1;" />
             <A href="/pricing" attr:class="mc-btn mc-btn--gold">"💎 Plans"</A>
             <A href="/" attr:class="mc-btn mc-btn--xp">"⬆ Upload PDF"</A>
+            <A href="/account" attr:class="mc-btn mc-btn--amethyst">
+                {move || format!("👤 {}", auth.account_label())}
+            </A>
         </header>
 
         <main style="max-width:1080px;margin:0 auto;padding:24px 16px 64px;display:flex;flex-direction:column;gap:18px;" data-testid="world-library-page">
@@ -120,9 +123,19 @@ pub fn WorldLibraryPage() -> impl IntoView {
                                     <div style="display:flex;align-items:center;gap:10px;">
                                         <BlockIcon layer=TextureLayer::GrassSide size_px=34 />
                                         <div style="min-width:0;flex:1;">
-                                            <div class="mc-px" style="color:var(--gold);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                                                {title}
-                                            </div>
+                                            {
+                                                let rtl_title = crate::ui::primitives::contains_arabic(&title);
+                                                view! {
+                                                    <div
+                                                        class=if rtl_title { "mc-px mc-rtl" } else { "mc-px" }
+                                                        dir=if rtl_title { "rtl" } else { "ltr" }
+                                                        lang=if rtl_title { "ar" } else { "en" }
+                                                        style="color:var(--gold);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
+                                                    >
+                                                        {title}
+                                                    </div>
+                                                }
+                                            }
                                             <div style="font-size:13px;color:var(--text-muted-on-dark);">
                                                 {format!("Seed {} · {}", card.seed_display, card.theme)}
                                             </div>

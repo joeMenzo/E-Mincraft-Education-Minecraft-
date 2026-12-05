@@ -250,7 +250,7 @@ pub fn DesignGalleryPage() -> impl IntoView {
                                 role="tab"
                                 aria-selected=move || if active_tab.get() == 1 { "true" } else { "false" }
                                 on:click=move |_| active_tab.set(1)
-                            >"🗺 Mind Map"</button>
+                            >"🃏 Flash Cards"</button>
                             <button
                                 type="button"
                                 class="mc-tab"
@@ -263,7 +263,7 @@ pub fn DesignGalleryPage() -> impl IntoView {
                             <p style="margin:0 0 10px;">
                                 {move || match active_tab.get() {
                                     0 => "Silver inventory panel with seamless active tab, wooden analogy sign, and WCAG AAA dark ink.",
-                                    1 => "Deterministic radial Mind Map tab (omitted cleanly from DOM when unavailable per FR-602).",
+                                    1 => "Interactive Flash Cards deck with active-recall prompts, page citations, flip states, and mastery tracking.",
                                     _ => "Beveled 4-option quiz cards with instant feedback and zero XP penalty on wrong answers.",
                                 }}
                             </p>
@@ -275,7 +275,7 @@ pub fn DesignGalleryPage() -> impl IntoView {
 
                     <div style="display:flex;flex-direction:column;gap:12px;">
                         <McTooltip title="Purple-Border Item Tooltip (#2D0A63)">
-                            "Used for Mind Map node mini-cards and locked advancement requirement hints."
+                            "Used for study callout cards and locked advancement requirement hints."
                         </McTooltip>
                         <McSign title="Parchment Too Long!" error=true role="alert">
                             "Friendly validation errors always render as beveled wooden signs (FR-101)."

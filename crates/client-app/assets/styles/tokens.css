@@ -135,8 +135,9 @@
   --biome-3: #9B6A3C;
 
   /* Typography & Accessibility Scaling (PRD §10.1, FR-1102) */
-  --font-px: 'Silkscreen', 'Jersey 10', 'Courier New', monospace;
-  --font-body: 'Atkinson Hyperlegible', ui-sans-serif, system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --font-ar: 'Noto Sans Arabic', 'Tahoma', 'Segoe UI', 'Arial', sans-serif;
+  --font-px: 'Silkscreen', 'Jersey 10', 'Noto Sans Arabic', 'Tahoma', 'Arial', sans-serif;
+  --font-body: 'Atkinson Hyperlegible', 'Noto Sans Arabic', ui-sans-serif, system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   --ui-scale: 1;
   --px-min-size: calc(16px * var(--ui-scale));
   --body-size: calc(16px * var(--ui-scale));

@@ -307,6 +307,49 @@ paths:
         '200': {description: Merged account token, content: {application/json: {schema: {$ref: '#/components/schemas/AuthToken'}}}}
         '403': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
+  /api/auth/signup:
+    post:
+      operationId: authSignUp
+      security: []
+      description: Create a registered email/password account (Argon2id hashed) with optional guest world migration.
+      responses:
+        '201': {description: Registered account token, content: {application/json: {schema: {$ref: '#/components/schemas/AuthToken'}}}}
+        '400': {$ref: '#/components/responses/Error'}
+  /api/auth/signin:
+    post:
+      operationId: authSignIn
+      security: []
+      description: Sign in to an existing email/password account.
+      responses:
+        '200': {description: Account token, content: {application/json: {schema: {$ref: '#/components/schemas/AuthToken'}}}}
+        '401': {$ref: '#/components/responses/Error'}
+  /api/auth/signout:
+    post:
+      operationId: authSignOut
+      description: Revoke the active session token.
+      responses:
+        '204': {description: Signed out}
+  /api/auth/me:
+    get:
+      operationId: authMe
+      description: Return the authenticated user's account profile.
+      responses:
+        '200': {description: Account profile}
+  /api/auth/password-reset/request:
+    post:
+      operationId: requestPasswordReset
+      security: []
+      description: Request a 15-minute single-use password reset code.
+      responses:
+        '200': {description: Reset request acknowledged}
+  /api/auth/password-reset/confirm:
+    post:
+      operationId: confirmPasswordReset
+      security: []
+      description: Confirm a password reset code, update password, and invalidate prior sessions.
+      responses:
+        '200': {description: Password updated and fresh token issued}
+        '400': {$ref: '#/components/responses/Error'}
   /api/users/me/data:
     delete:
       operationId: deleteMyData
@@ -341,7 +384,7 @@ paths:
   /api/billing/plan:
     put:
       operationId: updateMyPlan
-      description: Updates the authenticated user's monthly plan (free, plus, pro, ultra).
+      description: Downgrade to Free when no active paid Stripe subscription exists; paid tiers return 402 PaymentRequired.
       requestBody:
         required: true
         content:
@@ -355,6 +398,30 @@ paths:
         '200':
           description: Updated monthly plan entitlement
           content: {application/json: {schema: {$ref: '#/components/schemas/PlanEntitlement'}}}
+        '402': {$ref: '#/components/responses/Error'}
+  /api/billing/checkout-session:
+    post:
+      operationId: createCheckoutSession
+      description: Creates a Stripe Hosted Checkout session for Plus ($3/mo), Pro ($10/mo), or Ultra ($20/mo). Never activates plan directly.
+      responses:
+        '200': {description: Hosted Checkout URL and session ID}
+        '402': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+  /api/billing/portal-session:
+    post:
+      operationId: createBillingPortalSession
+      description: Creates a Stripe Customer Billing Portal session for managing renewals, payment methods, and cancellations.
+      responses:
+        '200': {description: Hosted Billing Portal URL}
+        '404': {$ref: '#/components/responses/Error'}
+  /api/billing/webhooks/stripe:
+    post:
+      operationId: stripeWebhook
+      security: []
+      description: Server-verified Stripe webhook endpoint (HMAC-SHA256 Stripe-Signature + replay window + idempotency).
+      responses:
+        '200': {description: Webhook acknowledged}
+        '403': {$ref: '#/components/responses/Error'}
   /api/admin/pro-exceptions:
     get:
       operationId: listProExceptions

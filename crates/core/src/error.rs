@@ -28,6 +28,7 @@ pub enum ErrorCode {
     SourceDeletedRebuildUnavailable,
     ValidationFailed,
     PlanUploadLimitReached,
+    PaymentRequired,
     RateLimited,
     LlmStageTimeout,
     ManifestValidationFailed,
@@ -58,6 +59,7 @@ impl ErrorCode {
             Self::SourceDeletedRebuildUnavailable => "SOURCE_DELETED_REBUILD_UNAVAILABLE",
             Self::ValidationFailed => "VALIDATION_FAILED",
             Self::PlanUploadLimitReached => "PLAN_UPLOAD_LIMIT_REACHED",
+            Self::PaymentRequired => "PAYMENT_REQUIRED",
             Self::RateLimited => "RATE_LIMITED",
             Self::LlmStageTimeout => "LLM_STAGE_TIMEOUT",
             Self::ManifestValidationFailed => "MANIFEST_VALIDATION_FAILED",
@@ -69,6 +71,7 @@ impl ErrorCode {
         match self {
             Self::ValidationFailed => 400,
             Self::Unauthenticated => 401,
+            Self::PaymentRequired => 402,
             Self::Forbidden
             | Self::GuardianRequiresDiamondPickaxe
             | Self::InsightCrystalRequiresIron
@@ -126,6 +129,7 @@ impl ErrorCode {
             Self::SourceDeletedRebuildUnavailable => Some("reopen"),
             Self::RateLimited => Some("wait"),
             Self::PlanUploadLimitReached => Some("upgrade_plan"),
+            Self::PaymentRequired => Some("complete_checkout"),
             Self::LlmStageTimeout | Self::ManifestValidationFailed => Some("retry_build"),
             Self::Internal => Some("retry"),
             Self::Forbidden | Self::NotFound | Self::ValidationFailed => None,

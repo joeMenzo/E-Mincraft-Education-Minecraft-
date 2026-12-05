@@ -110,18 +110,12 @@ pub fn extract_document_pages(
                 || (poppler_words >= 30 && poppler_repl < lopdf_repl)
                 || (poppler_words >= 30 && saw_corrupt_or_arabic_forms)
             {
-                total_words = 0;
-                pages_under_15_words = 0;
                 for (page, ptext) in pages.iter_mut().zip(poppler_pages) {
                     let repl = ptext.chars().filter(|&c| c == '\u{FFFD}').count();
                     let w = ptext
                         .split_whitespace()
                         .filter(|tok| tok.chars().any(char::is_alphanumeric))
                         .count();
-                    if w < 15 {
-                        pages_under_15_words += 1;
-                    }
-                    total_words += w;
                     page.text = ptext;
                     page.word_count = w;
                     page.replacement_char_count = repl;
@@ -130,7 +124,22 @@ pub fn extract_document_pages(
         }
     }
 
-    // Re-check corrupt encoding threshold after Poppler fallback
+    // Normalize any Arabic Presentation Forms / visual-order runs (critical for WASM/lopdf extraction)
+    for page in &mut pages {
+        let normalized = crate::arabic::normalize_arabic_extracted_text(&page.text);
+        if normalized != page.text {
+            page.text = normalized;
+            page.word_count = page
+                .text
+                .split_whitespace()
+                .filter(|tok| tok.chars().any(char::is_alphanumeric))
+                .count();
+        }
+    }
+    total_words = pages.iter().map(|p| p.word_count).sum();
+    pages_under_15_words = pages.iter().filter(|p| p.word_count < 15).count();
+
+    // Re-check corrupt encoding threshold after Poppler fallback & Arabic normalization
     for page in &pages {
         let total_chars = page.text.chars().count().max(1);
         if (page.replacement_char_count as f64) / (total_chars as f64) > 0.15 && !ocr_enabled {

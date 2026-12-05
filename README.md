@@ -24,7 +24,8 @@
 
 - **100% Full-Document Coverage:** Every substantive section of your PDF (up to 50 MB / 300 pages) is mapped into deterministic regions and Knowledge Units—nothing is silently skipped.
 - **Playable 3D Voxel World + 2D Fallback:** Built in pure Rust with `wgpu` / WebGL2 in WebAssembly (`crates/client-engine` & `crates/client-app`), complete with PC & Mobile touch controls, 5 biome themes, XP progression, tool tiers, advancements, and a full 2D Expedition Map fallback.
-- **Grounded AI Explanations & Smart Quizzes:** Powered by **Gemini 4 Hydrogen (`MEDIUM` thinking)** (or OpenAI / deterministic `mock` mode), generating fresh explanations at multiple reading levels (`Grade 8`, `Grade 5`, `ELI5`), analogies, page citations, Mind Maps, and 4-option comprehension quizzes in **English and Arabic**.
+- **Grounded AI Explanations, Flash Cards & Smart Quizzes:** Powered by **Gemini 4 Hydrogen (`MEDIUM` thinking)** (or OpenAI / deterministic `mock` mode), generating fresh explanations at multiple reading levels (`Grade 8`, `Grade 5`, `ELI5`), interactive **Flash Cards**, analogies, page citations, and 4-option comprehension quizzes in **English and Arabic** (with full RTL cursive letter shaping).
+- **User Accounts & Stripe Subscriptions:** Email/password Sign-Up, Sign-In, Sign-Out, and Password Reset (`/account`), paired with **Stripe Hosted Checkout** and HMAC-SHA256 verified webhooks so paid plans activate only after server-verified payment.
 - **Two Flexible Runtime Modes:** Runs either as a full-stack Axum server (`emc-server`) or as a zero-server in-browser WASM standalone experience with Vercel Serverless AI (`api/ai/summarize.js`).
 
 ---
@@ -36,7 +37,7 @@
 | Upload & World Forge | Playable 3D Voxel World & HUD |
 | :---: | :---: |
 | ![E-Minecraft Landing and PDF Upload](docs/assets/screenshot-landing.png) | ![E-Minecraft 3D Voxel World Viewport](docs/assets/screenshot-world.png) |
-| **Knowledge Unit Popup (Learn, Mind Map & Quiz)** | **Monthly Plans & PDF Limits (`/pricing`)** |
+| **Knowledge Unit Popup (Learn, Flash Cards & Quiz)** | **Monthly Plans & PDF Limits (`/pricing`)** |
 | ![E-Minecraft Knowledge Popup](docs/assets/screenshot-popup.png) | ![E-Minecraft Monthly Plans Page](docs/assets/screenshot-pricing.png) |
 | **World Library Shelf** | |
 | ![E-Minecraft World Library Shelf](docs/assets/screenshot-library.png) | |
@@ -54,6 +55,17 @@ All subscription prices are billed **monthly**, and displayed plan limits match 
 | **Pro** | **$10/month** | Up to **50 PDF files** | Eligible for explicit **admin-managed custom exceptions** |
 | **Ultra** | **$20/month** | Up to **100 PDF files** | Highest published monthly PDF upload capacity |
 
+### Stripe Hosted Checkout & Webhook Verification
+
+Paid plans (**Plus**, **Pro**, **Ultra**) **never activate on button click or return-URL redirects alone**. Users must complete **Stripe Hosted Checkout** (`POST /api/billing/checkout-session` or `/api/billing/checkout`), and subscriptions activate strictly on server-verified Stripe webhooks (`POST /api/billing/webhooks/stripe` with HMAC-SHA256 `Stripe-Signature` verification + 5-minute replay protection + idempotency).
+
+Required Stripe environment variables (use Stripe **Test Mode** `sk_test_...` / `whsec_...` for development; never commit secrets):
+
+- `STRIPE_SECRET_KEY` — Stripe secret key (`sk_test_...` or `sk_live_...`)
+- `STRIPE_WEBHOOK_SECRET` — Stripe webhook signing secret (`whsec_...`)
+- `EMC_PUBLIC_APP_URL` — Public frontend origin (e.g. `https://e-minecraft.vercel.app`)
+- Optional pre-created recurring monthly Price IDs: `STRIPE_PRICE_PLUS`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_ULTRA` (if omitted in test mode, checkout uses inline monthly `price_data` for \$3/\$10/\$20 USD)
+
 ### Controlled Custom Exceptions for Selected Pro Customers
 
 Published **Pro** limits stay at **50 PDF files/month** for all standard Pro subscribers. For selected Pro accounts (such as educators, research labs, or pilot teams), administrators can grant an explicit, audited override without altering the published Pro limit for anyone else:
@@ -62,8 +74,10 @@ Published **Pro** limits stay at **50 PDF files/month** for all standard Pro sub
 - **Scope:** Overrides only apply while the target customer is on the **Pro** plan and before any optional `expires_at` timestamp. Switching off Pro or revoking the exception immediately restores published plan limits.
 - **Endpoints:**
   - `GET /api/plans` — Public monthly plan catalog
-  - `GET /api/billing/me` — Current user's plan, monthly usage, and any active custom exception
-  - `PUT /api/billing/plan` — Switch the authenticated user's plan (`free` | `plus` | `pro` | `ultra`)
+  - `GET /api/billing/me` — Current user's plan, subscription status, monthly usage, and any active custom exception
+  - `POST /api/billing/checkout-session` — Create Stripe Hosted Checkout session for Plus/Pro/Ultra
+  - `POST /api/billing/portal-session` — Open Stripe Customer Billing Portal for renewals/cancellations
+  - `POST /api/billing/webhooks/stripe` — Verified Stripe webhook receiver (`checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`)
   - `GET /api/admin/pro-exceptions` — Admin list of active Pro custom exceptions (`X-Admin-Key`)
   - `PUT /api/admin/users/:id/pro-exception` — Grant/update an audited custom limit (`custom_monthly_pdf_limit > 50`, required `reason`, optional `expires_at`)
   - `DELETE /api/admin/users/:id/pro-exception` — Revoke an override and restore the 50-PDF Pro limit

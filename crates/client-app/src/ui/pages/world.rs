@@ -1472,12 +1472,21 @@ pub fn WorldPage() -> impl IntoView {
                                                 _ => "action-entry".to_string(),
                                             };
                                             let e_clone = entry.clone();
+                                            let is_ar = crate::ui::primitives::contains_arabic(&label);
+                                            let btn_cls = if is_ar { "mc-btn mc-rtl" } else { "mc-btn" };
+                                            let btn_style = if is_ar {
+                                                "flex-shrink:0;width:100%;min-height:32px;padding:5px 8px;font-size:13px;justify-content:flex-end;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+                                            } else {
+                                                "flex-shrink:0;width:100%;min-height:32px;padding:5px 8px;font-size:12px;justify-content:flex-start;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+                                            };
                                             view! {
                                                 <button
                                                     type="button"
-                                                    class="mc-btn"
+                                                    class=btn_cls
+                                                    dir=if is_ar { "rtl" } else { "ltr" }
+                                                    lang=if is_ar { "ar" } else { "en" }
                                                     data-testid=tid
-                                                    style="flex-shrink:0;width:100%;min-height:32px;padding:5px 8px;font-size:12px;justify-content:flex-start;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"
+                                                    style=btn_style
                                                     on:click=move |_| execute_action_entry.run(e_clone.clone())
                                                 >
                                                     {label}

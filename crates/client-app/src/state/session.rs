@@ -298,16 +298,16 @@ impl WorldSessionStore {
         insight_banner: Option<String>,
     ) {
         let ku_opt = self.kus.get_untracked().get(&ku_id).cloned();
-        let mm_avail = ku_opt
-            .as_ref()
-            .map(|k| k.mindmap_available)
-            .unwrap_or(false);
+        // Flash Cards are available for every Knowledge Unit!
+        let flashcards_avail = ku_opt.is_some();
         let remembered = self
             .progress
             .get_untracked()
             .and_then(|p| p.ku_states.get(&ku_id).map(|r| r.last_active_tab))
             .unwrap_or(PopupTab::Learn);
-        let tab = forced_tab.unwrap_or(remembered).normalized(mm_avail);
+        let tab = forced_tab
+            .unwrap_or(remembered)
+            .normalized(flashcards_avail);
 
         let require_quiz_pass = ku_opt
             .as_ref()

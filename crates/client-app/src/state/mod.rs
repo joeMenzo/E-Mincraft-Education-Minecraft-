@@ -117,6 +117,22 @@ impl AuthStore {
         self.token.set(None);
     }
 
+    pub fn is_registered(&self) -> bool {
+        self.token
+            .get()
+            .is_some_and(|t| t.auth_kind != "guest" && t.email.is_some())
+    }
+
+    pub fn account_label(&self) -> String {
+        match self.token.get() {
+            Some(t) if t.auth_kind != "guest" => t
+                .display_name
+                .or(t.email)
+                .unwrap_or_else(|| "Account".to_string()),
+            _ => "Sign In".to_string(),
+        }
+    }
+
     pub fn api_client(&self) -> ApiClient {
         let tok = self.token.get_untracked().map(|t| t.access_token);
         let base = self.api_base_url.get_untracked();

@@ -3,6 +3,7 @@
 pub mod advancements;
 pub mod brand;
 pub mod codex;
+pub mod flashcards;
 pub mod focus;
 pub mod gallery;
 pub mod guardian;
@@ -18,12 +19,15 @@ pub mod world_map;
 pub use advancements::AdvancementTreeModal;
 pub use brand::BrandLockup;
 pub use codex::CodexModal;
+pub use flashcards::{build_flashcards_for_ku, FlashCard, FlashCardsView};
 pub use focus::{focus_first_in_container, trap_tab_in_container};
 pub use gallery::DesignGalleryPage;
 pub use guardian::GuardianModal;
 pub use hud::WorldHud;
 pub use mindmap::{build_mindmap_svg, compute_radial_layout, MindMapView};
-pub use pages::{BuildingWorldPage, LandingPage, PricingPage, WorldLibraryPage, WorldPage};
+pub use pages::{
+    AccountPage, BuildingWorldPage, LandingPage, PricingPage, WorldLibraryPage, WorldPage,
+};
 pub use popup::KnowledgePopupModal;
 pub use primitives::{
     BlockIcon, McButton, McButtonVariant, McChip, McDirtHeader, McIconButton, McPanel,

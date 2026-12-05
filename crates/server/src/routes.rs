@@ -1,11 +1,19 @@
-use crate::auth::{hash_password_argon2, issue_jwt, AuthContext, TOKEN_TTL_SECS};
+use crate::auth::{
+    hash_password_argon2, issue_jwt, issue_jwt_with_version, verify_jwt, verify_password_argon2,
+    AuthContext, TOKEN_TTL_SECS,
+};
+use crate::billing::{
+    create_stripe_checkout_session, create_stripe_portal_session, process_stripe_webhook_event,
+    verify_stripe_signature,
+};
 use crate::error::{AppError, AppResult};
 use crate::services::{
     create_world_export, fetch_quiz, handle_guardian, list_world_advancements,
     recompute_derived_progression, submit_quiz_attempt, sync_progress,
 };
-use crate::state::{AppState, DocumentRecord, UserRecord, WorldRecord};
+use crate::state::{AppState, DocumentRecord, PasswordResetRecord, UserRecord, WorldRecord};
 use crate::storage::{decrypt_blob_aes256gcm, encrypt_blob_aes256gcm, verify_signed_export_url};
+use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -15,17 +23,22 @@ use axum::{Json, Router};
 use chrono::Duration;
 use emc_core::{
     plan_catalog, verify_style_gate, AnalyticsBatchDto, AskLibrarianRequest, AskLibrarianResponse,
-    AuthGuestRequest, AuthMergeRequest, AuthTokenDto, DuplicateUploadDto, ErrorCode, ExportRequest,
-    GrantProExceptionRequest, GuardianRequest, MindMapPayload, PatchWorldRequest,
-    PlanEntitlementDto, PlansCatalogResponse, ProExceptionListResponse, ProgressSyncRequest,
-    QuizAttemptRequest, ReadingLevel, RegionDetailDto, ReviewsDueResponse, SimplifyRequest,
-    SimplifyResponse, UpdatePlanRequest, UploadAcceptedDto, WorldCardDto, WorldTheme,
-    AI_DISCLOSURE_TEXT, DEFAULT_GRADE_TOLERANCE, DEFAULT_PIPELINE_VERSION,
+    AuthGuestRequest, AuthMeDto, AuthMergeRequest, AuthPasswordResetConfirmRequest,
+    AuthPasswordResetRequest, AuthPasswordResetRequestResponse, AuthSignInRequest,
+    AuthSignUpRequest, AuthTokenDto, BillingPortalResponse, CheckoutSessionResponse,
+    CreateBillingPortalRequest, CreateCheckoutSessionRequest, DuplicateUploadDto, ErrorCode,
+    ExportRequest, GrantProExceptionRequest, GuardianRequest, MindMapPayload, PatchWorldRequest,
+    PlanEntitlementDto, PlanTier, PlansCatalogResponse, ProExceptionListResponse,
+    ProgressSyncRequest, QuizAttemptRequest, ReadingLevel, RegionDetailDto, ReviewsDueResponse,
+    SimplifyRequest, SimplifyResponse, StripeWebhookAck, SubscriptionStatus, UpdatePlanRequest,
+    UploadAcceptedDto, WorldCardDto, WorldTheme, AI_DISCLOSURE_TEXT, DEFAULT_GRADE_TOLERANCE,
+    DEFAULT_PIPELINE_VERSION,
 };
 use emc_pdf::{IngestOptions, MAX_PDF_UPLOAD_BYTES};
 use emc_pipeline::CostMeter;
 use emc_worldgen::generate_region_chunks_for_manifest as generate_region_chunks;
 use futures::stream;
+use rand_core::{OsRng, RngCore};
 use secrecy::SecretString;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -69,9 +82,30 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/quizzes/:id/attempts", post(post_quiz_attempt_route))
         .route("/api/auth/guest", post(post_auth_guest))
         .route("/api/auth/merge", post(post_auth_merge))
+        .route("/api/auth/signup", post(post_auth_signup))
+        .route("/api/auth/signin", post(post_auth_signin))
+        .route("/api/auth/signout", post(post_auth_signout))
+        .route("/api/auth/me", get(get_auth_me))
+        .route(
+            "/api/auth/password-reset/request",
+            post(post_password_reset_request),
+        )
+        .route(
+            "/api/auth/password-reset/confirm",
+            post(post_password_reset_confirm),
+        )
         .route("/api/plans", get(get_plans_catalog))
         .route("/api/billing/me", get(get_my_billing))
         .route("/api/billing/plan", put(put_my_plan))
+        .route(
+            "/api/billing/checkout-session",
+            post(post_billing_checkout_session),
+        )
+        .route(
+            "/api/billing/portal-session",
+            post(post_billing_portal_session),
+        )
+        .route("/api/billing/webhooks/stripe", post(post_stripe_webhook))
         .route("/api/admin/pro-exceptions", get(get_admin_pro_exceptions))
         .route(
             "/api/admin/users/:id/pro-exception",
@@ -944,8 +978,10 @@ async fn post_auth_guest(
             auth_kind: "guest".to_string(),
             device_fingerprint: fp,
             email: None,
+            display_name: None,
             password_argon2: None,
             plan: "free".to_string(),
+            session_version: 0,
             age_bracket: None,
             guardian_consent_at: None,
             created_at: now,
@@ -963,8 +999,351 @@ async fn post_auth_guest(
             expires_in: TOKEN_TTL_SECS,
             user_id,
             auth_kind: "guest".to_string(),
+            email: None,
+            display_name: None,
         }),
     ))
+}
+
+fn normalize_and_validate_email(raw: &str) -> AppResult<String> {
+    let email = raw.trim().to_ascii_lowercase();
+    let Some((local, domain)) = email.split_once('@') else {
+        return Err(AppError::with_message(
+            ErrorCode::ValidationFailed,
+            "Please enter a valid email address.",
+        ));
+    };
+    if local.is_empty()
+        || domain.len() < 3
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+        || email.contains(' ')
+        || email.len() > 254
+    {
+        return Err(AppError::with_message(
+            ErrorCode::ValidationFailed,
+            "Please enter a valid email address.",
+        ));
+    }
+    Ok(email)
+}
+
+fn validate_password(password: &str) -> AppResult<()> {
+    if password.len() < 8 {
+        return Err(AppError::with_message(
+            ErrorCode::ValidationFailed,
+            "Password must be at least 8 characters long.",
+        ));
+    }
+    if password.len() > 128 {
+        return Err(AppError::with_message(
+            ErrorCode::ValidationFailed,
+            "Password cannot exceed 128 characters.",
+        ));
+    }
+    Ok(())
+}
+
+async fn post_auth_signup(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Json(req): Json<AuthSignUpRequest>,
+) -> AppResult<(StatusCode, Json<AuthTokenDto>)> {
+    let max_signups = if app.config.is_production() { 20 } else { 500 };
+    app.check_rate_limit(Uuid::nil(), "auth_signup", max_signups, 300)?;
+
+    let email = normalize_and_validate_email(&req.email)?;
+    validate_password(&req.password)?;
+    let display_name = req
+        .display_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.chars().take(64).collect::<String>());
+
+    {
+        let users = app.inner.users.read();
+        let exists = users
+            .values()
+            .any(|u| u.deleted_at.is_none() && u.email.as_deref() == Some(email.as_str()));
+        if exists {
+            return Err(AppError::with_message(
+                ErrorCode::ValidationFailed,
+                "An account with that email already exists. Try signing in instead.",
+            ));
+        }
+    }
+
+    // If caller presented a valid guest token and wants to keep their guest worlds, upgrade that user in place
+    let guest_upgrade_id = if req.migrate_guest_data.unwrap_or(true) {
+        headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|s| {
+                s.strip_prefix("Bearer ")
+                    .or_else(|| s.strip_prefix("bearer "))
+            })
+            .and_then(|tok| {
+                if app.inner.revoked_tokens.read().contains(tok.trim()) {
+                    return None;
+                }
+                verify_jwt(tok.trim(), &app.config.jwt_secret).ok()
+            })
+            .filter(|claims| claims.auth_kind == "guest")
+            .map(|claims| claims.sub)
+            .filter(|uid| {
+                app.inner
+                    .users
+                    .read()
+                    .get(uid)
+                    .is_some_and(|u| u.auth_kind == "guest" && u.deleted_at.is_none())
+            })
+    } else {
+        None
+    };
+
+    let pw_hash = hash_password_argon2(&req.password)?;
+    let now = chrono::Utc::now();
+    let user_id = guest_upgrade_id.unwrap_or_else(Uuid::now_v7);
+
+    let session_version = {
+        let mut users = app.inner.users.write();
+        let entry = users.entry(user_id).or_insert_with(|| UserRecord {
+            id: user_id,
+            auth_kind: "email".to_string(),
+            device_fingerprint: None,
+            email: None,
+            display_name: None,
+            password_argon2: None,
+            plan: PlanTier::Free.as_str().to_string(),
+            session_version: 0,
+            age_bracket: None,
+            guardian_consent_at: None,
+            created_at: now,
+            deleted_at: None,
+            purge_after: None,
+        });
+        entry.auth_kind = "email".to_string();
+        entry.email = Some(email.clone());
+        entry.display_name = display_name.clone();
+        entry.password_argon2 = Some(pw_hash);
+        entry.session_version
+    };
+
+    let token = issue_jwt_with_version(user_id, "email", session_version, &app.config.jwt_secret)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(AuthTokenDto {
+            access_token: token,
+            token_type: "Bearer".to_string(),
+            expires_in: TOKEN_TTL_SECS,
+            user_id,
+            auth_kind: "email".to_string(),
+            email: Some(email),
+            display_name,
+        }),
+    ))
+}
+
+async fn post_auth_signin(
+    State(app): State<AppState>,
+    Json(req): Json<AuthSignInRequest>,
+) -> AppResult<Json<AuthTokenDto>> {
+    let max_attempts = if app.config.is_production() { 20 } else { 500 };
+    app.check_rate_limit(Uuid::nil(), "auth_signin", max_attempts, 300)?;
+
+    let email = normalize_and_validate_email(&req.email)?;
+    if req.password.is_empty() {
+        return Err(AppError::with_message(
+            ErrorCode::ValidationFailed,
+            "Please enter your password.",
+        ));
+    }
+
+    let user = {
+        let users = app.inner.users.read();
+        users
+            .values()
+            .find(|u| u.deleted_at.is_none() && u.email.as_deref() == Some(email.as_str()))
+            .cloned()
+    };
+
+    let Some(u) = user else {
+        return Err(AppError::with_message(
+            ErrorCode::Unauthenticated,
+            "Invalid email or password.",
+        ));
+    };
+
+    let valid = u
+        .password_argon2
+        .as_deref()
+        .is_some_and(|hash| verify_password_argon2(&req.password, hash));
+    if !valid {
+        return Err(AppError::with_message(
+            ErrorCode::Unauthenticated,
+            "Invalid email or password.",
+        ));
+    }
+
+    let token = issue_jwt_with_version(
+        u.id,
+        &u.auth_kind,
+        u.session_version,
+        &app.config.jwt_secret,
+    )?;
+    Ok(Json(AuthTokenDto {
+        access_token: token,
+        token_type: "Bearer".to_string(),
+        expires_in: TOKEN_TTL_SECS,
+        user_id: u.id,
+        auth_kind: u.auth_kind,
+        email: u.email,
+        display_name: u.display_name,
+    }))
+}
+
+async fn post_auth_signout(
+    State(app): State<AppState>,
+    auth: AuthContext,
+) -> AppResult<StatusCode> {
+    if !auth.raw_token.is_empty() {
+        app.inner.revoked_tokens.write().insert(auth.raw_token);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn get_auth_me(State(app): State<AppState>, auth: AuthContext) -> AppResult<Json<AuthMeDto>> {
+    let user = app.inner.users.read().get(&auth.user_id).cloned();
+    let (auth_kind, email, display_name) = match user {
+        Some(u) => (u.auth_kind, u.email, u.display_name),
+        None => (auth.auth_kind.clone(), None, None),
+    };
+    let is_guest = auth_kind == "guest";
+    Ok(Json(AuthMeDto {
+        user_id: auth.user_id,
+        auth_kind,
+        email,
+        display_name,
+        is_guest,
+    }))
+}
+
+async fn post_password_reset_request(
+    State(app): State<AppState>,
+    Json(req): Json<AuthPasswordResetRequest>,
+) -> AppResult<Json<AuthPasswordResetRequestResponse>> {
+    let max_resets = if app.config.is_production() { 10 } else { 500 };
+    app.check_rate_limit(Uuid::nil(), "password_reset", max_resets, 300)?;
+
+    let email = normalize_and_validate_email(&req.email)?;
+    let user = {
+        let users = app.inner.users.read();
+        users
+            .values()
+            .find(|u| u.deleted_at.is_none() && u.email.as_deref() == Some(email.as_str()))
+            .cloned()
+    };
+
+    let mut preview_token: Option<String> = None;
+    if let Some(u) = user {
+        let mut raw_bytes = [0u8; 24];
+        OsRng.fill_bytes(&mut raw_bytes);
+        let raw_token = hex::encode(raw_bytes);
+        let token_sha256 = hex::encode(Sha256::digest(raw_token.as_bytes()));
+        let now = chrono::Utc::now();
+
+        app.inner.password_resets.write().insert(
+            token_sha256.clone(),
+            PasswordResetRecord {
+                token_sha256,
+                user_id: u.id,
+                email: email.clone(),
+                expires_at: now + Duration::minutes(15),
+                used_at: None,
+            },
+        );
+
+        // Only expose reset token preview in non-production environments when no SMTP mailer is attached
+        if !app.config.is_production() {
+            preview_token = Some(raw_token);
+        }
+    }
+
+    Ok(Json(AuthPasswordResetRequestResponse {
+        ok: true,
+        message: "If an account exists for that email, a password reset code has been generated and is valid for 15 minutes.".to_string(),
+        expires_in_secs: 900,
+        reset_token_preview: preview_token,
+    }))
+}
+
+async fn post_password_reset_confirm(
+    State(app): State<AppState>,
+    Json(req): Json<AuthPasswordResetConfirmRequest>,
+) -> AppResult<Json<AuthTokenDto>> {
+    let email = normalize_and_validate_email(&req.email)?;
+    validate_password(&req.new_password)?;
+    let raw_token = req.reset_token.trim();
+    if raw_token.is_empty() {
+        return Err(AppError::with_message(
+            ErrorCode::ValidationFailed,
+            "Please enter your password reset code.",
+        ));
+    }
+
+    let token_sha256 = hex::encode(Sha256::digest(raw_token.as_bytes()));
+    let now = chrono::Utc::now();
+
+    let target_user_id = {
+        let mut resets = app.inner.password_resets.write();
+        let rec = resets.get_mut(&token_sha256).ok_or_else(|| {
+            AppError::with_message(
+                ErrorCode::ValidationFailed,
+                "Invalid or expired password reset code.",
+            )
+        })?;
+        if rec.email != email || rec.used_at.is_some() || rec.expires_at <= now {
+            return Err(AppError::with_message(
+                ErrorCode::ValidationFailed,
+                "Invalid or expired password reset code.",
+            ));
+        }
+        rec.used_at = Some(now);
+        rec.user_id
+    };
+
+    let new_hash = hash_password_argon2(&req.new_password)?;
+    let (auth_kind, display_name, new_version) = {
+        let mut users = app.inner.users.write();
+        let u = users
+            .get_mut(&target_user_id)
+            .ok_or_else(|| AppError::new(ErrorCode::NotFound))?;
+        u.password_argon2 = Some(new_hash);
+        u.session_version = u.session_version.saturating_add(1);
+        (
+            u.auth_kind.clone(),
+            u.display_name.clone(),
+            u.session_version,
+        )
+    };
+
+    let token = issue_jwt_with_version(
+        target_user_id,
+        &auth_kind,
+        new_version,
+        &app.config.jwt_secret,
+    )?;
+    Ok(Json(AuthTokenDto {
+        access_token: token,
+        token_type: "Bearer".to_string(),
+        expires_in: TOKEN_TTL_SECS,
+        user_id: target_user_id,
+        auth_kind,
+        email: Some(email),
+        display_name,
+    }))
 }
 
 async fn post_auth_merge(
@@ -991,7 +1370,7 @@ async fn post_auth_merge(
     };
 
     let now = auth.now_utc();
-    {
+    let (merged_email, merged_display_name, session_ver) = {
         let mut users_guard = app.inner.users.write();
         let u = users_guard
             .entry(auth.user_id)
@@ -1000,8 +1379,10 @@ async fn post_auth_merge(
                 auth_kind: "guest".to_string(),
                 device_fingerprint: None,
                 email: None,
+                display_name: None,
                 password_argon2: None,
                 plan: "free".to_string(),
+                session_version: 0,
                 age_bracket: None,
                 guardian_consent_at: None,
                 created_at: now,
@@ -1009,21 +1390,29 @@ async fn post_auth_merge(
                 purge_after: None,
             });
         u.auth_kind = req.method.clone();
-        u.email = req.email;
+        u.email = req.email.map(|e| e.trim().to_ascii_lowercase());
         u.password_argon2 = pw_hash;
         u.age_bracket = req.age_bracket;
         if req.guardian_consent_token.is_some() {
             u.guardian_consent_at = Some(now);
         }
-    }
+        (u.email.clone(), u.display_name.clone(), u.session_version)
+    };
 
-    let token = issue_jwt(auth.user_id, &req.method, &app.config.jwt_secret)?;
+    let token = issue_jwt_with_version(
+        auth.user_id,
+        &req.method,
+        session_ver,
+        &app.config.jwt_secret,
+    )?;
     Ok(Json(AuthTokenDto {
         access_token: token,
         token_type: "Bearer".to_string(),
         expires_in: TOKEN_TTL_SECS,
         user_id: auth.user_id,
         auth_kind: req.method,
+        email: merged_email,
+        display_name: merged_display_name,
     }))
 }
 
@@ -1083,8 +1472,159 @@ async fn put_my_plan(
     auth: AuthContext,
     Json(req): Json<UpdatePlanRequest>,
 ) -> AppResult<Json<PlanEntitlementDto>> {
+    // Paid plans CANNOT be activated directly without verified payment checkout.
+    if req.plan != PlanTier::Free {
+        return Err(AppError::with_message(
+            ErrorCode::PaymentRequired,
+            format!(
+                "The {} plan (${}/month) requires completing secure Stripe Checkout before activation.",
+                req.plan.display_name(),
+                req.plan.monthly_price_usd()
+            ),
+        ));
+    }
+    let has_active_stripe_sub = app
+        .inner
+        .subscriptions
+        .read()
+        .get(&auth.user_id)
+        .is_some_and(|s| {
+            s.stripe_subscription_id.is_some()
+                && matches!(
+                    s.status,
+                    SubscriptionStatus::Active
+                        | SubscriptionStatus::PastDue
+                        | SubscriptionStatus::Canceling
+                )
+        });
+    if has_active_stripe_sub {
+        return Err(AppError::with_message(
+            ErrorCode::ValidationFailed,
+            "Please cancel your active subscription through Stripe Billing Portal so billing stops cleanly.",
+        ));
+    }
     let now = auth.now_utc();
-    Ok(Json(app.set_user_plan(auth.user_id, req.plan, now)))
+    Ok(Json(app.set_user_plan(auth.user_id, PlanTier::Free, now)))
+}
+
+async fn post_billing_checkout_session(
+    State(app): State<AppState>,
+    auth: AuthContext,
+    Json(req): Json<CreateCheckoutSessionRequest>,
+) -> AppResult<Json<CheckoutSessionResponse>> {
+    if req.plan == PlanTier::Free {
+        return Err(AppError::with_message(
+            ErrorCode::ValidationFailed,
+            "Free plan does not require payment checkout.",
+        ));
+    }
+    let user = app
+        .inner
+        .users
+        .read()
+        .get(&auth.user_id)
+        .cloned()
+        .ok_or_else(|| AppError::new(ErrorCode::Unauthenticated))?;
+    if user.auth_kind == "guest" || user.email.is_none() {
+        return Err(AppError::with_message(
+            ErrorCode::Forbidden,
+            "Please sign up or sign in to a registered account before purchasing a monthly plan.",
+        ));
+    }
+
+    let base_app = app.config.public_app_url.trim_end_matches('/');
+    let success_url = req
+        .success_url
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .unwrap_or_else(|| {
+            format!("{base_app}/pricing?checkout=success&session_id={{CHECKOUT_SESSION_ID}}")
+        });
+    let cancel_url = req
+        .cancel_url
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .unwrap_or_else(|| format!("{base_app}/pricing?checkout=canceled"));
+
+    let existing_sub = app.inner.subscriptions.read().get(&auth.user_id).cloned();
+    let session = create_stripe_checkout_session(
+        &app.config,
+        &user,
+        existing_sub.as_ref(),
+        req.plan,
+        &success_url,
+        &cancel_url,
+    )
+    .await?;
+
+    let now = auth.now_utc();
+    app.record_pending_checkout(auth.user_id, req.plan, session.session_id.clone(), now);
+    Ok(Json(session))
+}
+
+async fn post_billing_portal_session(
+    State(app): State<AppState>,
+    auth: AuthContext,
+    Json(req): Json<Option<CreateBillingPortalRequest>>,
+) -> AppResult<Json<BillingPortalResponse>> {
+    let customer_id = app
+        .inner
+        .subscriptions
+        .read()
+        .get(&auth.user_id)
+        .and_then(|s| s.stripe_customer_id.clone())
+        .ok_or_else(|| {
+            AppError::with_message(
+                ErrorCode::NotFound,
+                "No Stripe billing profile is attached to this account yet.",
+            )
+        })?;
+
+    let base_app = app.config.public_app_url.trim_end_matches('/');
+    let return_url = req
+        .and_then(|r| r.return_url)
+        .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .unwrap_or_else(|| format!("{base_app}/pricing"));
+
+    let portal = create_stripe_portal_session(&app.config, &customer_id, &return_url).await?;
+    Ok(Json(portal))
+}
+
+async fn post_stripe_webhook(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> AppResult<Json<StripeWebhookAck>> {
+    let webhook_secret = app
+        .config
+        .stripe_webhook_secret
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            AppError::with_message(
+                ErrorCode::Forbidden,
+                "Stripe webhook verification is disabled until STRIPE_WEBHOOK_SECRET is configured.",
+            )
+        })?;
+
+    let sig_header = headers
+        .get("stripe-signature")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| {
+            AppError::with_message(ErrorCode::Forbidden, "Missing Stripe-Signature header.")
+        })?;
+
+    let now = chrono::Utc::now();
+    verify_stripe_signature(&body, sig_header, webhook_secret, now.timestamp())
+        .map_err(|msg| AppError::with_message(ErrorCode::Forbidden, msg))?;
+
+    let event: serde_json::Value = serde_json::from_slice(&body).map_err(|_| {
+        AppError::with_message(
+            ErrorCode::ValidationFailed,
+            "Malformed Stripe webhook JSON.",
+        )
+    })?;
+
+    let ack = process_stripe_webhook_event(&app, &event, now)?;
+    Ok(Json(ack))
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {

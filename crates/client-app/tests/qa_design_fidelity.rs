@@ -80,12 +80,10 @@ fn design_s04_s07_popup_640x480_48px_header_32px_icon_toast_320x64_and_mute_top_
     assert!(HUD_RS.contains("size_px=32"));
     assert!(HUD_RS.contains("id=\"hud-mute-btn\""));
     assert!(HUD_RS.contains("class=\"mc-hud__tr\""));
-    // Popup header has 32x32 bobbing icon and hidden Mind Map tab on skip
+    // Popup header has 32x32 bobbing icon and Flash Cards tab (replaced Mind Map)
     assert!(POPUP_RS.contains("bob_icon=true"));
-    assert!(
-        POPUP_RS.contains("show_mindmap_tab.then(")
-            || POPUP_RS.contains("show_mindmap_sig.get().then(")
-    );
+    assert!(POPUP_RS.contains("data-testid=\"tab-flashcards\""));
+    assert!(POPUP_RS.contains("<FlashCardsView"));
 }
 
 #[test]

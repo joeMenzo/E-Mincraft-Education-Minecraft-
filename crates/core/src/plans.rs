@@ -106,7 +106,7 @@ impl PlanTier {
                 vec![
                     "Up to 20 PDF uploads per month".to_string(),
                     "100% full-document coverage & grounded quizzes".to_string(),
-                    "Interactive Mind Maps, Explain Simpler & Librarian Q&A".to_string(),
+                    "Interactive Flash Cards, Explain Simpler & Librarian Q&A".to_string(),
                 ],
             ),
             Self::Pro => (
@@ -187,6 +187,34 @@ impl ProCustomExceptionDto {
     }
 }
 
+/// Subscription lifecycle status verified from payment provider events.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubscriptionStatus {
+    #[default]
+    Free,
+    PendingCheckout,
+    Active,
+    PastDue,
+    Canceling,
+    Canceled,
+    Incomplete,
+}
+
+impl SubscriptionStatus {
+    pub const fn display_label(self) -> &'static str {
+        match self {
+            Self::Free => "Free",
+            Self::PendingCheckout => "Checkout Pending",
+            Self::Active => "Active",
+            Self::PastDue => "Payment Past Due",
+            Self::Canceling => "Canceling at Period End",
+            Self::Canceled => "Canceled",
+            Self::Incomplete => "Incomplete",
+        }
+    }
+}
+
 /// Effective billing & monthly PDF upload entitlement for the authenticated user.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanEntitlementDto {
@@ -206,6 +234,67 @@ pub struct PlanEntitlementDto {
     pub period_resets_at: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_exception: Option<ProCustomExceptionDto>,
+    #[serde(default)]
+    pub subscription_status: SubscriptionStatus,
+    #[serde(default)]
+    pub cancel_at_period_end: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_period_end: Option<DateTime<Utc>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_checkout_plan: Option<PlanTier>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_payment_error: Option<String>,
+    #[serde(default = "default_billing_provider")]
+    pub billing_provider: String,
+    #[serde(default)]
+    pub checkout_configured: bool,
+}
+
+fn default_billing_provider() -> String {
+    "stripe".to_string()
+}
+
+/// Request payload for `POST /api/billing/checkout-session`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateCheckoutSessionRequest {
+    pub plan: PlanTier,
+    #[serde(default)]
+    pub success_url: Option<String>,
+    #[serde(default)]
+    pub cancel_url: Option<String>,
+}
+
+/// Response payload for `POST /api/billing/checkout-session`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckoutSessionResponse {
+    pub provider: String,
+    pub checkout_url: String,
+    pub session_id: String,
+    pub plan: PlanTier,
+    pub test_mode: bool,
+}
+
+/// Request payload for `POST /api/billing/portal-session`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateBillingPortalRequest {
+    #[serde(default)]
+    pub return_url: Option<String>,
+}
+
+/// Response payload for `POST /api/billing/portal-session`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BillingPortalResponse {
+    pub provider: String,
+    pub portal_url: String,
+}
+
+/// Response payload for `POST /api/billing/webhooks/stripe`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StripeWebhookAck {
+    pub received: bool,
+    pub event_id: String,
+    pub event_type: String,
+    pub applied: bool,
 }
 
 /// Request payload for `PUT /api/billing/plan`.
@@ -314,6 +403,17 @@ pub fn resolve_entitlement(
         period_start,
         period_resets_at,
         custom_exception: active_exception,
+        subscription_status: if plan == PlanTier::Free {
+            SubscriptionStatus::Free
+        } else {
+            SubscriptionStatus::Active
+        },
+        cancel_at_period_end: false,
+        current_period_end: None,
+        pending_checkout_plan: None,
+        last_payment_error: None,
+        billing_provider: "stripe".to_string(),
+        checkout_configured: false,
     }
 }
 

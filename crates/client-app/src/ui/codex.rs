@@ -158,9 +158,19 @@ pub fn CodexModal() -> impl IntoView {
                                 view! {
                                     <section style="background:rgba(0,0,0,0.06);padding:12px;box-shadow:0 0 0 2px #000;">
                                         <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:10px;">
-                                            <h3 class="mc-px" style="margin:0;color:#20202A;text-shadow:none;">
-                                                {format!("{} — {:.0}% ({}/{})", reg.name, pct, learned_in_reg, total_in_reg)}
-                                            </h3>
+                                            {
+                                                let rtl_reg = crate::ui::primitives::contains_arabic(&reg.name);
+                                                view! {
+                                                    <h3
+                                                        class=if rtl_reg { "mc-px mc-rtl" } else { "mc-px" }
+                                                        dir=if rtl_reg { "rtl" } else { "ltr" }
+                                                        lang=if rtl_reg { "ar" } else { "en" }
+                                                        style="margin:0;color:#20202A;text-shadow:none;"
+                                                    >
+                                                        {format!("{} — {:.0}% ({}/{})", reg.name, pct, learned_in_reg, total_in_reg)}
+                                                    </h3>
+                                                }
+                                            }
                                             <div style="width:180px;margin-left:auto;">
                                                 <McProgressBar
                                                     pct=Signal::derive(move || pct)
@@ -199,7 +209,19 @@ pub fn CodexModal() -> impl IntoView {
                                                             >
                                                                 <div style="display:flex;align-items:center;gap:8px;">
                                                                     <BlockIcon layer=icon size_px=28 />
-                                                                    <div style="font-weight:700;flex:1;">{ku.title.clone()}</div>
+                                                                    {
+                                                                        let rtl_ku = crate::ui::primitives::contains_arabic(&ku.title);
+                                                                        view! {
+                                                                            <div
+                                                                                class=if rtl_ku { "mc-rtl" } else { "" }
+                                                                                dir=if rtl_ku { "rtl" } else { "ltr" }
+                                                                                lang=if rtl_ku { "ar" } else { "en" }
+                                                                                style="font-weight:700;flex:1;"
+                                                                            >
+                                                                                {ku.title.clone()}
+                                                                            </div>
+                                                                        }
+                                                                    }
                                                                 </div>
                                                                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                                                                     <McChip tone=tone>{st_label}</McChip>

@@ -95,7 +95,7 @@ pub fn AdvancementTreeModal() -> impl IntoView {
                         // Progress Counters Bar (§10.5)
                         <div style="display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px;background:var(--bg2);border-bottom:2px solid #000;">
                             <McChip tone="xp">{format!("Knowledge Ores {learned_kus}/{total_kus}")}</McChip>
-                            <McChip>{format!("Mind Maps {maps_viewed}")}</McChip>
+                            <McChip>{format!("Flash Cards {maps_viewed}")}</McChip>
                             <McChip tone="amethyst">{format!("Regions {unlocked_regions}/{total_regions}")}</McChip>
                             <McChip tone="gold">{format!("Advancements {earned_count}/22")}</McChip>
                         </div>

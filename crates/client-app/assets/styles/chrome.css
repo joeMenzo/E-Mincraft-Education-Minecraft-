@@ -691,17 +691,46 @@
 }
 
 /* ---------- Arabic & RTL Support ---------- */
-.mc-rtl {
+.mc-rtl,
+[dir="rtl"] {
   direction: rtl;
   text-align: right;
-  font-family: 'Cairo', 'Noto Sans Arabic', 'Tahoma', 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--font-ar);
   line-height: 1.75;
+  letter-spacing: 0 !important;
+  font-variant-ligatures: normal;
+  font-feature-settings: "liga" 1, "calt" 1, "rlig" 1;
+  text-rendering: optimizeLegibility;
+}
+
+.mc-rtl *,
+[dir="rtl"] *,
+[lang="ar"],
+.mc-ar-inline {
+  font-family: var(--font-ar) !important;
+  letter-spacing: 0 !important;
+  word-spacing: normal;
+  font-variant-ligatures: normal;
+  font-feature-settings: "liga" 1, "calt" 1, "rlig" 1;
+  text-rendering: optimizeLegibility;
+}
+
+.mc-ar-inline {
+  direction: rtl;
+  unicode-bidi: isolate;
+  display: inline-block;
+  font-weight: 700;
 }
 
 .mc-rtl .mc-dirt-header__title,
-.mc-rtl .mc-sign__title {
-  font-family: 'Cairo', 'Noto Sans Arabic', 'Tahoma', system-ui, sans-serif;
-  letter-spacing: 0;
+.mc-rtl .mc-sign__title,
+.mc-dirt-header__title.mc-rtl,
+.mc-sign__title.mc-rtl {
+  font-family: var(--font-ar) !important;
+  letter-spacing: 0 !important;
+  text-align: right;
+  direction: rtl;
+  unicode-bidi: plaintext;
 }
 
 /* ---------- Brand Lockup (PRD §10.1, ERP AB-01) ---------- */
