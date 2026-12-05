@@ -905,8 +905,6 @@ fn emit_stage_progress<F>(
 struct AiStatusResp {
     #[serde(default)]
     ai_enabled: bool,
-    #[serde(default)]
-    provider: String,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -982,26 +980,20 @@ where
         _ => None,
     };
 
-    let Some(st) = status.filter(|s| s.ai_enabled) else {
+    if !status.is_some_and(|s| s.ai_enabled) {
         emit_stage_progress(
             on_frame,
             "local-ev-scholar-offline",
             5,
             52,
             "The Scholar distilled your main PDF concepts locally…",
-            "Add OPENAI_API_KEY or GEMINI_API_KEY in Vercel for live AI summaries",
+            "Using local PDF distillation while live AI summaries are offline",
             world_id,
             seed_display,
         );
         yield_briefly_ms(140).await;
         return;
-    };
-
-    let provider_label = if st.provider == "openai" {
-        "ChatGPT"
-    } else {
-        "Gemini AI"
-    };
+    }
 
     // Snapshot KU list to summarize (ordered deterministically by KU id, capped at 12 sections)
     let tasks: Vec<(String, String, String, PageSpan, String)> = with_store(|s| {
@@ -1052,9 +1044,7 @@ where
             &format!("local-ev-ai-batch-{batch_idx}"),
             5,
             pct,
-            &format!(
-                "The Scholar ({provider_label}) is summarizing concepts {batch_start}–{batch_end} of {total}…"
-            ),
+            &format!("The Scholar is summarizing concepts {batch_start}–{batch_end} of {total}…"),
             &format!("Distilling {}", ticker_titles.join(" · ")),
             world_id,
             seed_display,
