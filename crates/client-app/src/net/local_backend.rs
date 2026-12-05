@@ -32,7 +32,9 @@ use emc_core::xp::{
     XP_FIRST_BREAK_MICRO_CARD, XP_GUARDIAN_PASS, XP_QUIZ_CORRECT_ITEM,
 };
 use emc_core::{
-    ErrorCode, SignErrorEnvelope, WorldTheme, AI_DISCLOSURE_TEXT, DEFAULT_PIPELINE_VERSION,
+    count_uploads_in_current_month, plan_catalog, resolve_entitlement, ErrorCode,
+    PlanEntitlementDto, PlanTier, PlansCatalogResponse, ProCustomExceptionDto, SignErrorEnvelope,
+    WorldTheme, AI_DISCLOSURE_TEXT, DEFAULT_PIPELINE_VERSION,
 };
 use emc_pdf::{ingest_pdf_bytes, DocumentSection, IngestOptions};
 use emc_worldgen::{
@@ -102,6 +104,12 @@ struct LocalWorld {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct LocalBackendStore {
     user_id: Uuid,
+    #[serde(default)]
+    plan: PlanTier,
+    #[serde(default)]
+    upload_timestamps: Vec<DateTime<Utc>>,
+    #[serde(default)]
+    pro_exception: Option<ProCustomExceptionDto>,
     worlds: HashMap<String, LocalWorld>,
     doc_to_world: HashMap<String, String>,
     sha_to_doc: HashMap<String, String>,
@@ -113,6 +121,9 @@ impl Default for LocalBackendStore {
     fn default() -> Self {
         Self {
             user_id: Uuid::new_v4(),
+            plan: PlanTier::Free,
+            upload_timestamps: Vec::new(),
+            pro_exception: None,
             worlds: HashMap::new(),
             doc_to_world: HashMap::new(),
             sha_to_doc: HashMap::new(),
@@ -193,6 +204,40 @@ pub fn delete_my_data() {
     });
 }
 
+pub fn get_plans() -> PlansCatalogResponse {
+    plan_catalog()
+}
+
+pub fn get_billing_entitlement() -> PlanEntitlementDto {
+    with_store(|store| {
+        let now = Utc::now();
+        let used = count_uploads_in_current_month(&store.upload_timestamps, now);
+        resolve_entitlement(
+            store.user_id,
+            store.plan,
+            used,
+            store.pro_exception.as_ref(),
+            now,
+        )
+    })
+}
+
+pub fn update_plan(plan: PlanTier) -> PlanEntitlementDto {
+    with_store(|store| {
+        store.plan = plan;
+        store.persist();
+        let now = Utc::now();
+        let used = count_uploads_in_current_month(&store.upload_timestamps, now);
+        resolve_entitlement(
+            store.user_id,
+            store.plan,
+            used,
+            store.pro_exception.as_ref(),
+            now,
+        )
+    })
+}
+
 /// Ingests raw PDF bytes completely in-browser via `emc-pdf` + `emc-worldgen`
 /// and stores the constructed playable world in the local WASM backend.
 pub fn upload_pdf_bytes(
@@ -235,6 +280,29 @@ pub fn upload_pdf_bytes(
             }
         }
 
+        // Enforce the exact same monthly PDF upload limit as the backend!
+        let now = Utc::now();
+        let used = count_uploads_in_current_month(&store.upload_timestamps, now);
+        let entitlement = resolve_entitlement(
+            store.user_id,
+            store.plan,
+            used,
+            store.pro_exception.as_ref(),
+            now,
+        );
+        if entitlement.uploads_used_this_month >= entitlement.effective_monthly_pdf_limit {
+            return Err(sign_err(
+                ErrorCode::PlanUploadLimitReached,
+                Some(format!(
+                    "You have used {}/{} PDF uploads this month on the {} plan ({}). Visit Plans to upgrade your monthly PDF limit.",
+                    entitlement.uploads_used_this_month,
+                    entitlement.effective_monthly_pdf_limit,
+                    entitlement.plan_name,
+                    entitlement.price_display
+                )),
+            ));
+        }
+
         let document_id = ingested.document_id.clone();
         let world_id = format!("w_{}", Uuid::new_v4().simple());
         let world = build_local_world(
@@ -254,6 +322,7 @@ pub fn upload_pdf_bytes(
             .doc_to_world
             .insert(document_id.clone(), world_id.clone());
         store.sha_to_doc.insert(sha, document_id.clone());
+        store.upload_timestamps.push(now);
         for kid in ku_ids {
             store.ku_to_world.insert(kid, world_id.clone());
         }

@@ -4,10 +4,11 @@ use emc_core::{
     AdvancementDto, AnalyticsBatchDto, AskLibrarianRequest, AskLibrarianResponse, AuthGuestRequest,
     AuthMergeRequest, AuthTokenDto, DuplicateUploadDto, ErrorCode, ExportKind, ExportRequest,
     ExportResponse, GuardianRequest, GuardianResponse, KnowledgeUnitDto, MindMapPayload,
-    PatchWorldRequest, PlayerProgressDto, ProgressSyncRequest, ProgressSyncResponse,
-    QuizAttemptRequest, QuizAttemptResponse, QuizFetchResponse, ReadingLevel, RegionDetailDto,
-    ReviewsDueResponse, SignErrorEnvelope, SimplifyRequest, SimplifyResponse, UploadAcceptedDto,
-    WorldCardDto, WorldManifest, WorldTheme,
+    PatchWorldRequest, PlanEntitlementDto, PlanTier, PlansCatalogResponse, PlayerProgressDto,
+    ProgressSyncRequest, ProgressSyncResponse, QuizAttemptRequest, QuizAttemptResponse,
+    QuizFetchResponse, ReadingLevel, RegionDetailDto, ReviewsDueResponse, SignErrorEnvelope,
+    SimplifyRequest, SimplifyResponse, UpdatePlanRequest, UploadAcceptedDto, WorldCardDto,
+    WorldManifest, WorldTheme,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -555,6 +556,33 @@ impl ApiClient {
             Some(req),
         )
         .await
+    }
+
+    /// `GET /api/plans`
+    pub async fn get_plans(&self) -> Result<PlansCatalogResponse, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return Ok(crate::net::local_backend::get_plans());
+        }
+        self.send_json::<(), _>("GET", "/api/plans", None).await
+    }
+
+    /// `GET /api/billing/me`
+    pub async fn get_billing_entitlement(&self) -> Result<PlanEntitlementDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return Ok(crate::net::local_backend::get_billing_entitlement());
+        }
+        self.send_json::<(), _>("GET", "/api/billing/me", None)
+            .await
+    }
+
+    /// `PUT /api/billing/plan`
+    pub async fn update_plan(&self, plan: PlanTier) -> Result<PlanEntitlementDto, ApiError> {
+        if crate::net::local_backend::is_local_wasm_mode() {
+            return Ok(crate::net::local_backend::update_plan(plan));
+        }
+        let body = UpdatePlanRequest { plan };
+        self.send_json("PUT", "/api/billing/plan", Some(&body))
+            .await
     }
 
     /// `POST /api/events`

@@ -1,7 +1,9 @@
 //! Top-level Leptos CSR Router covering all 4 P0 product screens (`PRD §10.2`) + Design Gallery.
 
 use crate::state::{AuthStore, ThemeStore};
-use crate::ui::{BuildingWorldPage, DesignGalleryPage, LandingPage, WorldLibraryPage, WorldPage};
+use crate::ui::{
+    BuildingWorldPage, DesignGalleryPage, LandingPage, PricingPage, WorldLibraryPage, WorldPage,
+};
 use leptos::prelude::*;
 use leptos_router::components::{Route, Router, Routes, A};
 use leptos_router::path;
@@ -35,6 +37,7 @@ pub fn App() -> impl IntoView {
             <div class="emc-app-shell">
                 <Routes fallback=|| view! { <NotFoundPage /> }>
                     <Route path=path!("/") view=LandingPage />
+                    <Route path=path!("/pricing") view=PricingPage />
                     <Route path=path!("/build/:doc_id") view=BuildingWorldPage />
                     <Route path=path!("/world/:world_id") view=WorldPage />
                     <Route path=path!("/library") view=WorldLibraryPage />

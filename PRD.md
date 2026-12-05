@@ -936,7 +936,7 @@ Golden path, executed on desktop + tablet-width, with zero console errors:
 
 1. Public-facing name: keep "E-Minecraft" pending legal, or pre-select a fallback?
 2. LLM vendor(s) and zero-retention terms — final selection in M0?
-3. Pricing: free worlds/month cap + paid unlimited? Cost target $0.35/world validated when?
+3. Pricing (**Resolved**): Monthly tiers enforced in `emc-core::plans` + `/pricing`: **Free ($0/month, up to 5 PDF uploads)**, **Plus ($3/month, up to 20 PDF uploads — replacing the legacy $5 / 15-upload tier)**, **Pro ($10/month, up to 50 PDF files + explicit admin-managed custom exceptions for selected Pro customers)**, and **Ultra ($20/month, up to 100 PDF files)**. Cost target $0.35/world validated against Gemini 4 Hydrogen (`MEDIUM`).
 4. Launch languages: EN-only MVP confirmed; is Arabic P1 a launch blocker for the initial audience?
 5. Max pages: is 300 enough for the textbook persona, or do we need Expeditions earlier?
 6. Accounts: which OAuth providers at MVP (Google/Apple/Microsoft for schools)?

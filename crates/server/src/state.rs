@@ -2,8 +2,10 @@ use crate::config::AppConfig;
 use crate::error::{AppError, AppResult};
 use chrono::{DateTime, Utc};
 use emc_core::{
-    AdvancementDto, AnalyticsEventItem, KnowledgeUnitDto, MasterySchedule, MindMapPayload,
-    PlayerProgressDto, QuizItemDto, SseEventDto, ToolTier, WorldManifest,
+    count_uploads_in_current_month, resolve_entitlement, validate_pro_exception_request,
+    AdvancementDto, AnalyticsEventItem, ErrorCode, GrantProExceptionRequest, KnowledgeUnitDto,
+    MasterySchedule, MindMapPayload, PlanEntitlementDto, PlanTier, PlayerProgressDto,
+    ProCustomExceptionDto, QuizItemDto, SseEventDto, ToolTier, WorldManifest,
 };
 use emc_pdf::IngestedDocument;
 use emc_pipeline::PipelineOrchestrator;
@@ -110,6 +112,8 @@ pub struct InMemoryStore {
     pub exports: RwLock<HashMap<String, (String, Vec<u8>)>>,
     pub analytics: RwLock<Vec<(Option<Uuid>, AnalyticsEventItem)>>,
     pub rate_windows: RwLock<HashMap<(Uuid, String), Vec<Instant>>>,
+    pub pro_exceptions: RwLock<HashMap<Uuid, ProCustomExceptionDto>>,
+    pub monthly_uploads: RwLock<HashMap<Uuid, Vec<DateTime<Utc>>>>,
 }
 
 #[derive(Clone)]
@@ -301,5 +305,148 @@ impl AppState {
             .ok_or_else(|| AppError::new(emc_core::ErrorCode::NotFound))?;
         let _ = self.require_document_owner(user_id, &ku.document_id)?;
         Ok(ku)
+    }
+
+    pub fn user_plan(&self, user_id: Uuid) -> PlanTier {
+        self.inner
+            .users
+            .read()
+            .get(&user_id)
+            .and_then(|u| PlanTier::parse_str(&u.plan))
+            .unwrap_or(PlanTier::Free)
+    }
+
+    pub fn resolve_user_entitlement(
+        &self,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> PlanEntitlementDto {
+        let plan = self.user_plan(user_id);
+        let used = self
+            .inner
+            .monthly_uploads
+            .read()
+            .get(&user_id)
+            .map(|stamps| count_uploads_in_current_month(stamps, now))
+            .unwrap_or(0);
+        let exception = self.inner.pro_exceptions.read().get(&user_id).cloned();
+        resolve_entitlement(user_id, plan, used, exception.as_ref(), now)
+    }
+
+    pub fn set_user_plan(
+        &self,
+        user_id: Uuid,
+        plan: PlanTier,
+        now: DateTime<Utc>,
+    ) -> PlanEntitlementDto {
+        {
+            let mut users_guard = self.inner.users.write();
+            let user = users_guard.entry(user_id).or_insert_with(|| UserRecord {
+                id: user_id,
+                auth_kind: "guest".to_string(),
+                device_fingerprint: None,
+                email: None,
+                password_argon2: None,
+                plan: PlanTier::Free.as_str().to_string(),
+                age_bracket: None,
+                guardian_consent_at: None,
+                created_at: now,
+                deleted_at: None,
+                purge_after: None,
+            });
+            user.plan = plan.as_str().to_string();
+        }
+        self.resolve_user_entitlement(user_id, now)
+    }
+
+    pub fn record_monthly_upload(&self, user_id: Uuid, at: DateTime<Utc>) {
+        self.inner
+            .monthly_uploads
+            .write()
+            .entry(user_id)
+            .or_default()
+            .push(at);
+    }
+
+    pub fn grant_pro_exception(
+        &self,
+        target_user_id: Uuid,
+        req: GrantProExceptionRequest,
+        now: DateTime<Utc>,
+    ) -> AppResult<PlanEntitlementDto> {
+        let target_plan = {
+            let users_guard = self.inner.users.read();
+            let user = users_guard
+                .get(&target_user_id)
+                .ok_or_else(|| AppError::new(ErrorCode::NotFound))?;
+            if user.deleted_at.is_some() {
+                return Err(AppError::new(ErrorCode::NotFound));
+            }
+            PlanTier::parse_str(&user.plan).unwrap_or(PlanTier::Free)
+        };
+
+        validate_pro_exception_request(target_plan, &req, now)
+            .map_err(|msg| AppError::with_message(ErrorCode::ValidationFailed, msg))?;
+
+        let granted_by = req
+            .granted_by
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("admin")
+            .to_string();
+
+        let record = ProCustomExceptionDto {
+            user_id: target_user_id,
+            custom_monthly_pdf_limit: req.custom_monthly_pdf_limit,
+            reason: req.reason.trim().to_string(),
+            granted_by,
+            granted_at: now,
+            expires_at: req.expires_at,
+        };
+
+        self.inner
+            .pro_exceptions
+            .write()
+            .insert(target_user_id, record);
+        Ok(self.resolve_user_entitlement(target_user_id, now))
+    }
+
+    pub fn revoke_pro_exception(
+        &self,
+        target_user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> AppResult<PlanEntitlementDto> {
+        let exists = self
+            .inner
+            .users
+            .read()
+            .get(&target_user_id)
+            .is_some_and(|u| u.deleted_at.is_none());
+        if !exists {
+            return Err(AppError::new(ErrorCode::NotFound));
+        }
+        self.inner.pro_exceptions.write().remove(&target_user_id);
+        Ok(self.resolve_user_entitlement(target_user_id, now))
+    }
+
+    pub fn list_pro_exceptions(&self, now: DateTime<Utc>) -> Vec<ProCustomExceptionDto> {
+        let users_guard = self.inner.users.read();
+        let mut out: Vec<ProCustomExceptionDto> = self
+            .inner
+            .pro_exceptions
+            .read()
+            .values()
+            .filter(|ex| {
+                ex.is_active_at(now)
+                    && users_guard
+                        .get(&ex.user_id)
+                        .and_then(|u| PlanTier::parse_str(&u.plan))
+                        .is_some_and(PlanTier::supports_custom_exceptions)
+            })
+            .cloned()
+            .collect();
+        out.sort_by_key(|ex| ex.granted_at);
+        out
     }
 }

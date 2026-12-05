@@ -1,8 +1,6 @@
 //! E-Minecraft Brand Lockup (`PRD §10.1`, `ERP AB-01`):
-//! Grass-block `E` + `-MINECRAFT` pixel wordmark + "Education, block by block."
+//! Official isometric voxel `E` logo (`/logo.svg`) + `E-MINECRAFT` pixel wordmark + "Education, block by block."
 
-use crate::ui::primitives::BlockIcon;
-use emc_engine::TextureLayer;
 use leptos::prelude::*;
 use leptos_router::components::A;
 
@@ -13,14 +11,15 @@ pub fn BrandLockup(
 ) -> impl IntoView {
     view! {
         <A href=href attr:class="mc-brand">
-            <span class="mc-brand__e" aria-hidden="true">
-                <span style="position:absolute;inset:0;">
-                    <BlockIcon layer=TextureLayer::GrassSide size_px=40 />
-                </span>
-                <span class="mc-brand__e-letter">"E"</span>
-            </span>
+            <img
+                src="/logo.svg"
+                alt="E-Minecraft Logo"
+                width="44"
+                height="44"
+                style="display:block;width:44px;height:44px;flex:0 0 44px;box-shadow:0 0 0 2px #000;"
+            />
             <span>
-                <span class="mc-brand__wordmark">"-MINECRAFT"</span>
+                <span class="mc-brand__wordmark">"E-MINECRAFT"</span>
                 {move || {
                     if show_subtitle {
                         Some(view! {

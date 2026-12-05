@@ -44,6 +44,7 @@ pub fn WorldLibraryPage() -> impl IntoView {
         <header class="mc-topbar">
             <BrandLockup />
             <div style="flex:1;" />
+            <A href="/pricing" attr:class="mc-btn mc-btn--gold">"💎 Plans"</A>
             <A href="/" attr:class="mc-btn mc-btn--xp">"⬆ Upload PDF"</A>
         </header>
 

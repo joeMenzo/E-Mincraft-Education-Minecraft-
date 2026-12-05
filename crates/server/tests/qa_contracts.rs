@@ -133,6 +133,10 @@ async fn contract_openapi_yaml_all_documented_paths_exist_and_serve_schema() {
         ("/api/quizzes/qz_missing/attempts", Method::POST),
         ("/api/auth/guest", Method::POST),
         ("/api/auth/merge", Method::POST),
+        ("/api/plans", Method::GET),
+        ("/api/billing/me", Method::GET),
+        ("/api/billing/plan", Method::PUT),
+        ("/api/admin/pro-exceptions", Method::GET),
         ("/api/users/me/data", Method::DELETE),
         ("/api/events", Method::POST),
     ];

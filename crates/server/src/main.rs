@@ -50,6 +50,7 @@ fn build_orchestrator_from_config(cfg: &AppConfig) -> PipelineOrchestrator {
                     RemoteLlmBackend::Gemini {
                         api_key,
                         model: cfg.llm_large_model.clone(),
+                        thinking_level: Some(cfg.gemini_thinking_level.clone()),
                     },
                     Some(emb_key),
                 )
@@ -72,6 +73,7 @@ fn build_orchestrator_from_config(cfg: &AppConfig) -> PipelineOrchestrator {
                     RemoteLlmBackend::Gemini {
                         api_key,
                         model: cfg.llm_large_model.clone(),
+                        thinking_level: Some(cfg.gemini_thinking_level.clone()),
                     },
                     Some(emb_key),
                 ))

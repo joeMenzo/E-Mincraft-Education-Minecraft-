@@ -23,7 +23,7 @@ pub use gallery::DesignGalleryPage;
 pub use guardian::GuardianModal;
 pub use hud::WorldHud;
 pub use mindmap::{build_mindmap_svg, compute_radial_layout, MindMapView};
-pub use pages::{BuildingWorldPage, LandingPage, WorldLibraryPage, WorldPage};
+pub use pages::{BuildingWorldPage, LandingPage, PricingPage, WorldLibraryPage, WorldPage};
 pub use popup::KnowledgePopupModal;
 pub use primitives::{
     BlockIcon, McButton, McButtonVariant, McChip, McDirtHeader, McIconButton, McPanel,

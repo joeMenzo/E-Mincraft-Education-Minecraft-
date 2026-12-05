@@ -10,16 +10,17 @@ use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 use chrono::Duration;
 use emc_core::{
-    verify_style_gate, AnalyticsBatchDto, AskLibrarianRequest, AskLibrarianResponse,
+    plan_catalog, verify_style_gate, AnalyticsBatchDto, AskLibrarianRequest, AskLibrarianResponse,
     AuthGuestRequest, AuthMergeRequest, AuthTokenDto, DuplicateUploadDto, ErrorCode, ExportRequest,
-    GuardianRequest, MindMapPayload, PatchWorldRequest, ProgressSyncRequest, QuizAttemptRequest,
-    ReadingLevel, RegionDetailDto, ReviewsDueResponse, SimplifyRequest, SimplifyResponse,
-    UploadAcceptedDto, WorldCardDto, WorldTheme, AI_DISCLOSURE_TEXT, DEFAULT_GRADE_TOLERANCE,
-    DEFAULT_PIPELINE_VERSION,
+    GrantProExceptionRequest, GuardianRequest, MindMapPayload, PatchWorldRequest,
+    PlanEntitlementDto, PlansCatalogResponse, ProExceptionListResponse, ProgressSyncRequest,
+    QuizAttemptRequest, ReadingLevel, RegionDetailDto, ReviewsDueResponse, SimplifyRequest,
+    SimplifyResponse, UpdatePlanRequest, UploadAcceptedDto, WorldCardDto, WorldTheme,
+    AI_DISCLOSURE_TEXT, DEFAULT_GRADE_TOLERANCE, DEFAULT_PIPELINE_VERSION,
 };
 use emc_pdf::{IngestOptions, MAX_PDF_UPLOAD_BYTES};
 use emc_pipeline::CostMeter;
@@ -68,6 +69,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/quizzes/:id/attempts", post(post_quiz_attempt_route))
         .route("/api/auth/guest", post(post_auth_guest))
         .route("/api/auth/merge", post(post_auth_merge))
+        .route("/api/plans", get(get_plans_catalog))
+        .route("/api/billing/me", get(get_my_billing))
+        .route("/api/billing/plan", put(put_my_plan))
+        .route("/api/admin/pro-exceptions", get(get_admin_pro_exceptions))
+        .route(
+            "/api/admin/users/:id/pro-exception",
+            put(put_admin_pro_exception).delete(delete_admin_pro_exception),
+        )
         .route("/api/users/me/data", delete(delete_my_data))
         .route("/api/events", post(post_analytics_events));
 
@@ -211,6 +220,22 @@ async fn upload_document(
         return Ok((StatusCode::OK, Json(dup)).into_response());
     }
 
+    // Enforce monthly PDF upload limit for the user's active plan (plus any active Pro exception).
+    let now_for_quota = auth.now_utc();
+    let entitlement = app.resolve_user_entitlement(auth.user_id, now_for_quota);
+    if entitlement.uploads_used_this_month >= entitlement.effective_monthly_pdf_limit {
+        return Err(AppError::with_message(
+            ErrorCode::PlanUploadLimitReached,
+            format!(
+                "You have used {}/{} PDF uploads this month on the {} plan ({}). Upgrade your plan to upload more PDFs.",
+                entitlement.uploads_used_this_month,
+                entitlement.effective_monthly_pdf_limit,
+                entitlement.plan_name,
+                entitlement.price_display
+            ),
+        ));
+    }
+
     let opts = IngestOptions {
         title_hint: file_name,
         password,
@@ -307,6 +332,7 @@ async fn upload_document(
     }
 
     let _ = app.ensure_player_state(auth.user_id, &world_id, now);
+    app.record_monthly_upload(auth.user_id, now);
 
     let accepted = UploadAcceptedDto {
         document_id: doc_id.clone(),
@@ -1038,4 +1064,92 @@ async fn post_analytics_events(
         guard.push((Some(auth.user_id), ev));
     }
     Ok(StatusCode::ACCEPTED)
+}
+
+async fn get_plans_catalog() -> Json<PlansCatalogResponse> {
+    Json(plan_catalog())
+}
+
+async fn get_my_billing(
+    State(app): State<AppState>,
+    auth: AuthContext,
+) -> AppResult<Json<PlanEntitlementDto>> {
+    let now = auth.now_utc();
+    Ok(Json(app.resolve_user_entitlement(auth.user_id, now)))
+}
+
+async fn put_my_plan(
+    State(app): State<AppState>,
+    auth: AuthContext,
+    Json(req): Json<UpdatePlanRequest>,
+) -> AppResult<Json<PlanEntitlementDto>> {
+    let now = auth.now_utc();
+    Ok(Json(app.set_user_plan(auth.user_id, req.plan, now)))
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn require_admin_key(app: &AppState, headers: &HeaderMap) -> AppResult<()> {
+    let expected = app
+        .config
+        .admin_api_key
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            AppError::with_message(
+                ErrorCode::Forbidden,
+                "Admin exception management is disabled until EMC_ADMIN_API_KEY is configured.",
+            )
+        })?;
+    let provided = headers
+        .get("x-admin-key")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if !constant_time_eq(expected.as_bytes(), provided.as_bytes()) {
+        return Err(AppError::new(ErrorCode::Forbidden));
+    }
+    Ok(())
+}
+
+async fn get_admin_pro_exceptions(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+) -> AppResult<Json<ProExceptionListResponse>> {
+    require_admin_key(&app, &headers)?;
+    let now = chrono::Utc::now();
+    Ok(Json(ProExceptionListResponse {
+        exceptions: app.list_pro_exceptions(now),
+    }))
+}
+
+async fn put_admin_pro_exception(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(target_user_id): Path<Uuid>,
+    Json(req): Json<GrantProExceptionRequest>,
+) -> AppResult<Json<PlanEntitlementDto>> {
+    require_admin_key(&app, &headers)?;
+    let now = chrono::Utc::now();
+    let entitlement = app.grant_pro_exception(target_user_id, req, now)?;
+    Ok(Json(entitlement))
+}
+
+async fn delete_admin_pro_exception(
+    State(app): State<AppState>,
+    headers: HeaderMap,
+    Path(target_user_id): Path<Uuid>,
+) -> AppResult<Json<PlanEntitlementDto>> {
+    require_admin_key(&app, &headers)?;
+    let now = chrono::Utc::now();
+    let entitlement = app.revoke_pro_exception(target_user_id, now)?;
+    Ok(Json(entitlement))
 }

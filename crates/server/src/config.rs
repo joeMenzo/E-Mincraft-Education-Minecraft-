@@ -12,6 +12,7 @@ pub struct AppConfig {
     pub llm_large_model: String,
     pub llm_mid_model: String,
     pub llm_judge_model: String,
+    pub gemini_thinking_level: String,
     pub embedding_provider: String,
     pub style_grade_tolerance: f32,
     pub max_world_cost_microdollars: u64,
@@ -20,6 +21,7 @@ pub struct AppConfig {
     pub enable_exports: bool,
     pub static_dir: Option<String>,
     pub cors_origins: Vec<String>,
+    pub admin_api_key: Option<String>,
 }
 
 impl Default for AppConfig {
@@ -63,24 +65,36 @@ impl AppConfig {
             .or_else(|| env::var("OPENAI_API_KEY").ok().filter(|s| !s.is_empty()))
             .or_else(|| env::var("GEMINI_API_KEY").ok().filter(|s| !s.is_empty()))
             .or_else(|| env::var("GOOGLE_API_KEY").ok().filter(|s| !s.is_empty()));
-        let llm_large_model = env::var("EMC_LLM_LARGE_MODEL").unwrap_or_else(|_| {
-            if llm_provider.eq_ignore_ascii_case("openai")
-                || llm_provider.eq_ignore_ascii_case("chatgpt")
-                || (llm_provider.eq_ignore_ascii_case("auto")
-                    && env::var("OPENAI_API_KEY")
-                        .ok()
-                        .filter(|s| !s.is_empty())
-                        .is_some())
-            {
-                "gpt-4o-mini".to_string()
-            } else {
-                "gemini-3.1-flash-lite".to_string()
-            }
-        });
+        let llm_large_model = env::var("EMC_LLM_LARGE_MODEL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                env::var("EMC_GEMINI_MODEL")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+            })
+            .unwrap_or_else(|| {
+                if llm_provider.eq_ignore_ascii_case("openai")
+                    || llm_provider.eq_ignore_ascii_case("chatgpt")
+                    || (llm_provider.eq_ignore_ascii_case("auto")
+                        && env::var("OPENAI_API_KEY")
+                            .ok()
+                            .filter(|s| !s.is_empty())
+                            .is_some())
+                {
+                    "gpt-4o-mini".to_string()
+                } else {
+                    "gemini-4-hydrogen".to_string()
+                }
+            });
         let llm_mid_model =
-            env::var("EMC_LLM_MID_MODEL").unwrap_or_else(|_| "gpt-4o-mini".to_string());
+            env::var("EMC_LLM_MID_MODEL").unwrap_or_else(|_| "gemini-4-hydrogen".to_string());
         let llm_judge_model =
-            env::var("EMC_LLM_JUDGE_MODEL").unwrap_or_else(|_| "gpt-4o-mini".to_string());
+            env::var("EMC_LLM_JUDGE_MODEL").unwrap_or_else(|_| "gemini-4-hydrogen".to_string());
+        let gemini_thinking_level = env::var("EMC_GEMINI_THINKING_LEVEL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "MEDIUM".to_string());
         let embedding_provider =
             env::var("EMC_EMBEDDING_PROVIDER").unwrap_or_else(|_| "candle".to_string());
         let style_grade_tolerance = env::var("EMC_STYLE_GRADE_TOLERANCE")
@@ -118,6 +132,10 @@ impl AppConfig {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
+        let admin_api_key = env::var("EMC_ADMIN_API_KEY")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
 
         Self {
             env_name,
@@ -130,6 +148,7 @@ impl AppConfig {
             llm_large_model,
             llm_mid_model,
             llm_judge_model,
+            gemini_thinking_level,
             embedding_provider,
             style_grade_tolerance,
             max_world_cost_microdollars,
@@ -138,6 +157,7 @@ impl AppConfig {
             enable_exports,
             static_dir,
             cors_origins,
+            admin_api_key,
         }
     }
 

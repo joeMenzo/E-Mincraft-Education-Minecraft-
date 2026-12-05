@@ -23,6 +23,7 @@ fn test_en_and_ar_locale_catalogs_cover_all_24_error_codes() {
         ErrorCode::InvalidAttemptNonce,
         ErrorCode::SourceDeletedRebuildUnavailable,
         ErrorCode::ValidationFailed,
+        ErrorCode::PlanUploadLimitReached,
         ErrorCode::RateLimited,
         ErrorCode::LlmStageTimeout,
         ErrorCode::ManifestValidationFailed,

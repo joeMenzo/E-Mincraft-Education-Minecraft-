@@ -10,7 +10,7 @@ use crate::ui::primitives::{
     BlockIcon, McButton, McButtonVariant, McChip, McDirtHeader, McIconButton, McProgressBar,
     McProgressVariant, McSign, McSilverPanel,
 };
-use emc_core::{DuplicateUploadDto, ErrorCode, SignErrorEnvelope, WorldTheme};
+use emc_core::{DuplicateUploadDto, ErrorCode, PlanEntitlementDto, SignErrorEnvelope, WorldTheme};
 use emc_engine::{
     global_audio_settings, play_global_sound, set_global_muted, SoundCue, TextureLayer,
     ThemePalette,
@@ -41,11 +41,16 @@ pub fn LandingPage() -> impl IntoView {
     let pending_file = StoredValue::new_local(Option::<web_sys::File>::None);
     let active_abort = StoredValue::new_local(Option::<web_sys::AbortController>::None);
     let muted = RwSignal::new(global_audio_settings().muted);
+    let entitlement = RwSignal::new(Option::<PlanEntitlementDto>::None);
 
-    // Ensure guest token in background on landing mount (FR-1001)
+    // Ensure guest token and load monthly plan entitlement on landing mount (FR-1001)
     Effect::new(move |_| {
         spawn_local(async move {
-            let _ = auth.ensure_guest_token().await;
+            if let Ok(api) = auth.ensure_guest_token().await {
+                if let Ok(ent) = api.get_billing_entitlement().await {
+                    entitlement.set(Some(ent));
+                }
+            }
         });
     });
 
@@ -141,6 +146,7 @@ pub fn LandingPage() -> impl IntoView {
         <header class="mc-topbar">
             <BrandLockup />
             <div style="flex:1;" />
+            <A href="/pricing" attr:class="mc-btn mc-btn--gold">"💎 Plans"</A>
             <A href="/library" attr:class="mc-btn">"📚 World Library"</A>
             <A href="/dev/design-tokens" attr:class="mc-btn">"🎨 Gallery"</A>
             <McIconButton
@@ -167,12 +173,23 @@ pub fn LandingPage() -> impl IntoView {
                     <McChip tone="gold">"ENGLISH & العربية SUPPORTED"</McChip>
                     <McChip tone="amethyst">"AI SUMMARIES & QUIZZES"</McChip>
                 </div>
-                <h1 class="mc-px" style="margin:0 0 10px;font-size:calc(24px * var(--ui-scale));color:#FFFFFF;">
-                    "MINE KNOWLEDGE. CRAFT UNDERSTANDING."
-                </h1>
-                <p style="margin:0 0 18px;max-width:760px;color:var(--text-on-dark);font-size:calc(17px * var(--ui-scale));">
-                    "Upload any English or Arabic PDF — an AI reads every page, crafts clear explanations & smart quizzes in your document's language, and builds a playable 3D voxel world."
-                </p>
+                <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:14px;">
+                    <img
+                        src="/logo.svg"
+                        alt="E-Minecraft Logo"
+                        width="72"
+                        height="72"
+                        style="display:block;width:72px;height:72px;flex:0 0 72px;box-shadow:0 0 0 2px #000, 0 8px 24px rgba(127,239,63,0.18);"
+                    />
+                    <div style="flex:1 1 260px;">
+                        <h1 class="mc-px" style="margin:0 0 8px;font-size:calc(24px * var(--ui-scale));color:#FFFFFF;">
+                            "MINE KNOWLEDGE. CRAFT UNDERSTANDING."
+                        </h1>
+                        <p style="margin:0;max-width:760px;color:var(--text-on-dark);font-size:calc(17px * var(--ui-scale));">
+                            "Upload any English or Arabic PDF — an AI reads every page, crafts clear explanations & smart quizzes in your document's language, and builds a playable 3D voxel world."
+                        </p>
+                    </div>
+                </div>
 
                 // 3-Step Strip (PRD §10.2)
                 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
@@ -230,6 +247,27 @@ pub fn LandingPage() -> impl IntoView {
                 <p style="margin:0 0 16px;color:#FFF6E4;">
                     "Drag & drop any textbook, lecture slides, or study guide (.pdf, ≤50 MB, ≤300 pages)"
                 </p>
+
+                {move || {
+                    entitlement.get().map(|ent| {
+                        view! {
+                            <div style="display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;margin:0 auto 14px;padding:8px 12px;background:rgba(0,0,0,0.35);box-shadow:0 0 0 2px #000;">
+                                <span style="font-size:14px;color:#FFF6E4;">
+                                    {format!(
+                                        "{} Plan ({}) · {}/{} PDF uploads used this month",
+                                        ent.plan_name,
+                                        ent.price_display,
+                                        ent.uploads_used_this_month,
+                                        ent.effective_monthly_pdf_limit
+                                    )}
+                                </span>
+                                <A href="/pricing" attr:class="mc-btn mc-btn--gold" attr:style="padding:4px 10px;font-size:13px;">
+                                    "Manage Plan"
+                                </A>
+                            </div>
+                        }
+                    })
+                }}
 
                 <input
                     node_ref=file_input_ref
@@ -331,13 +369,21 @@ pub fn LandingPage() -> impl IntoView {
             // Minecraft Sign Validation / Server Error Banner (FR-101, §13)
             {move || {
                 sign_error.get().map(|env| {
+                    let is_plan_limit = env.error.code == "PLAN_UPLOAD_LIMIT_REACHED";
                     view! {
                         <div data-testid="upload-error-sign">
                             <McSign title=env.error.sign_title error=true role="alert">
                                 <p style="margin:0 0 8px;">{env.error.sign_body}</p>
-                                <McButton on_click=Callback::new(move |_| sign_error.set(None))>
-                                    "Dismiss"
-                                </McButton>
+                                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                                    {is_plan_limit.then(|| view! {
+                                        <A href="/pricing" attr:class="mc-btn mc-btn--gold">
+                                            "💎 Upgrade Monthly Plan"
+                                        </A>
+                                    })}
+                                    <McButton on_click=Callback::new(move |_| sign_error.set(None))>
+                                        "Dismiss"
+                                    </McButton>
+                                </div>
                             </McSign>
                         </div>
                     }

@@ -1,7 +1,7 @@
 // Stateless Vercel Serverless Function for E-Minecraft AI summarization & Librarian Q&A.
-// Uses OpenAI (ChatGPT `gpt-4o-mini`) if `OPENAI_API_KEY` is set, or Google AI Studio
-// (Gemini Flash + massive free-tier Gemma 3 failover) if `GEMINI_API_KEY` / `GOOGLE_API_KEY`
-// is set in Vercel Environment Variables. Zero npm dependencies (Node 20+ fetch).
+// Uses Google AI Studio (Gemini 4 Hydrogen Medium + Gemini Flash / Gemma failover) when
+// `GEMINI_API_KEY` / `GOOGLE_API_KEY` is configured, or OpenAI (`gpt-4o-mini`) when
+// `OPENAI_API_KEY` is configured in Vercel Environment Variables. Zero npm dependencies (Node 20+ fetch).
 
 // Per-warm-instance cooldown map so a model that just returned HTTP 429 is skipped immediately
 // instead of burning timeout budget on subsequent requests.
@@ -33,9 +33,10 @@ async function discoverGoogleModels(apiKey) {
       .map((m) => String(m.name || '').replace(/^models\//, ''))
       .filter((id) => id && /^(gemini-|gemma-)/i.test(id) && !excludeRe.test(id));
 
-    // Rank: flash-lite & flash first, then larger gemma models, then everything else
+    // Rank: Gemini 4 Hydrogen first, then flash/flash-lite, then larger gemma models
     const score = (id) => {
       const l = id.toLowerCase();
+      if (l === 'gemini-4-hydrogen') return 110;
       if (l === 'gemini-2.5-flash') return 100;
       if (l === 'gemini-2.5-flash-lite') return 98;
       if (l.includes('flash-lite')) return 95;
@@ -140,6 +141,14 @@ function parseLenientJson(raw) {
   throw new Error('Failed to parse LLM JSON output');
 }
 
+function normalizeThinkingLevel(raw) {
+  const level = String(raw || 'MEDIUM').trim().toUpperCase();
+  if (level === 'LOW' || level === 'MEDIUM' || level === 'HIGH' || level === 'XHIGH') {
+    return level;
+  }
+  return 'MEDIUM';
+}
+
 function getProviderConfig() {
   const providerPref = (process.env.EMC_LLM_PROVIDER || 'auto').toLowerCase();
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
@@ -148,19 +157,24 @@ function getProviderConfig() {
   const openaiBase = (process.env.EMC_OPENAI_BASE_URL || 'https://api.openai.com/v1')
     .trim()
     .replace(/\/+$/, '');
-  const geminiModel = (process.env.EMC_GEMINI_MODEL || 'gemini-2.5-flash').trim();
+  const geminiModel = (
+    process.env.EMC_GEMINI_MODEL ||
+    process.env.EMC_LLM_LARGE_MODEL ||
+    'gemini-4-hydrogen'
+  ).trim();
+  const thinkingLevel = normalizeThinkingLevel(process.env.EMC_GEMINI_THINKING_LEVEL || 'MEDIUM');
 
   if ((providerPref === 'openai' || providerPref === 'chatgpt') && openaiKey) {
     return { provider: 'openai', apiKey: openaiKey, model: openaiModel, baseUrl: openaiBase };
   }
   if (providerPref === 'gemini' && geminiKey) {
-    return { provider: 'gemini', apiKey: geminiKey, model: geminiModel };
+    return { provider: 'gemini', apiKey: geminiKey, model: geminiModel, thinkingLevel };
   }
   if (openaiKey) {
     return { provider: 'openai', apiKey: openaiKey, model: openaiModel, baseUrl: openaiBase };
   }
   if (geminiKey) {
-    return { provider: 'gemini', apiKey: geminiKey, model: geminiModel };
+    return { provider: 'gemini', apiKey: geminiKey, model: geminiModel, thinkingLevel };
   }
   return null;
 }
@@ -199,6 +213,7 @@ async function callOpenAiJson(cfg, systemPrompt, userPrompt, maxTokens = 2048) {
 async function callGeminiJson(cfg, systemPrompt, userPrompt, maxTokens = 2400) {
   const seedModels = [
     cfg.model,
+    'gemini-4-hydrogen',
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite',
     'gemini-3-flash-preview',
@@ -229,10 +244,16 @@ async function callGeminiJson(cfg, systemPrompt, userPrompt, maxTokens = 2400) {
     )}:generateContent`;
 
     const buildPayload = (plainPromptMode) => {
+      const isGemini4 = model.startsWith('gemini-4-');
       const genConfig = {
         temperature: 0.2,
-        maxOutputTokens: maxTokens,
+        maxOutputTokens: isGemini4 ? Math.max(maxTokens, 4096) : maxTokens,
       };
+      if (isGemini4) {
+        genConfig.thinkingConfig = {
+          thinkingLevel: normalizeThinkingLevel(cfg.thinkingLevel || 'MEDIUM'),
+        };
+      }
       if (!plainPromptMode) {
         genConfig.responseMimeType = 'application/json';
         if (model.startsWith('gemini-2.5-')) {
@@ -300,7 +321,11 @@ async function callGeminiJson(cfg, systemPrompt, userPrompt, maxTokens = 2400) {
         continue;
       }
       const parts = data?.candidates?.[0]?.content?.parts || [];
-      const text = parts.map((p) => p?.text || '').join('').trim();
+      const text = parts
+        .filter((p) => !p?.thought)
+        .map((p) => p?.text || '')
+        .join('')
+        .trim();
       if (!text) {
         attempts.push(`${model}:empty`);
         lastErr = new Error(`Gemini (${model}) returned empty text [tried: ${attempts.join(', ')}]`);
@@ -477,6 +502,7 @@ module.exports = async function handler(req, res) {
       ai_enabled: Boolean(cfg),
       provider: cfg ? cfg.provider : 'none',
       model: cfg ? cfg.model : null,
+      thinking_level: cfg && cfg.provider === 'gemini' ? cfg.thinkingLevel : null,
     };
     if (cfg && cfg.provider === 'gemini' && req.query && req.query.models === '1') {
       out.discovered_models = await discoverGoogleModels(cfg.apiKey);

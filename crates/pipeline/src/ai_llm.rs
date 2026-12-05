@@ -25,6 +25,7 @@ pub enum RemoteLlmBackend {
     Gemini {
         api_key: String,
         model: String,
+        thinking_level: Option<String>,
     },
     OpenAi {
         api_key: String,
@@ -47,6 +48,40 @@ impl RemoteLlmBackend {
             RemoteLlmBackend::OpenAi { model, .. } => model,
         }
     }
+
+    pub fn thinking_level(&self) -> Option<&str> {
+        match self {
+            RemoteLlmBackend::Gemini { thinking_level, .. } => thinking_level.as_deref(),
+            RemoteLlmBackend::OpenAi { .. } => None,
+        }
+    }
+}
+
+/// Normalizes a Gemini 4 thinking level string (`LOW`, `MEDIUM`, `HIGH`, `XHIGH`).
+pub fn normalize_gemini_thinking_level(raw: Option<&str>) -> &'static str {
+    match raw.map(|s| s.trim().to_ascii_uppercase()).as_deref() {
+        Some("LOW") => "LOW",
+        Some("HIGH") => "HIGH",
+        Some("XHIGH") => "XHIGH",
+        _ => "MEDIUM",
+    }
+}
+
+/// Extracts non-thought text from a Gemini `generateContent` response payload.
+fn extract_gemini_response_text(payload: &Value) -> Option<String> {
+    let parts = payload["candidates"][0]["content"]["parts"].as_array()?;
+    let joined: String = parts
+        .iter()
+        .filter(|p| !p["thought"].as_bool().unwrap_or(false))
+        .filter_map(|p| p["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("");
+    let trimmed = joined.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 #[derive(Clone)]
@@ -65,7 +100,7 @@ pub struct RealLlmGateway {
 impl RealLlmGateway {
     pub fn new(backend: RemoteLlmBackend) -> Self {
         let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(35))
+            .timeout(Duration::from_secs(45))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
@@ -85,22 +120,39 @@ impl RealLlmGateway {
         meter: &CostMeter,
     ) -> Result<Value, String> {
         let raw_text = match &self.backend {
-            RemoteLlmBackend::Gemini { api_key, model } => {
-                // Automatic failover to `gemini-3-flash-preview` (separate quota bucket!) if primary hits 429/503
+            RemoteLlmBackend::Gemini {
+                api_key,
+                model,
+                thinking_level,
+            } => {
+                let normalized_thinking =
+                    normalize_gemini_thinking_level(thinking_level.as_deref());
+                // Automatic failover across separate quota buckets if primary hits 429/503
                 let mut models_to_try = vec![model.as_str()];
-                if model != "gemini-3-flash-preview" {
-                    models_to_try.push("gemini-3-flash-preview");
+                for fallback_model in ["gemini-2.5-flash", "gemini-3-flash-preview"] {
+                    if !models_to_try.contains(&fallback_model) {
+                        models_to_try.push(fallback_model);
+                    }
                 }
                 let mut last_err = String::new();
                 let mut text_out: Option<String> = None;
                 for m in models_to_try {
                     let url = format!(
-                        "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent?key={api_key}"
+                        "https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
                     );
-                    let gen_cfg = json!({
+                    let mut gen_cfg = json!({
                         "temperature": 0.35,
                         "responseMimeType": "application/json",
                     });
+                    if m.starts_with("gemini-4-") {
+                        gen_cfg["thinkingConfig"] = json!({
+                            "thinkingLevel": normalized_thinking
+                        });
+                    } else if m.starts_with("gemini-2.5-") {
+                        gen_cfg["thinkingConfig"] = json!({
+                            "thinkingBudget": 0
+                        });
+                    }
                     let body = json!({
                         "systemInstruction": {
                             "parts": [{ "text": system_prompt }]
@@ -111,7 +163,14 @@ impl RealLlmGateway {
                         }],
                         "generationConfig": gen_cfg
                     });
-                    let resp = match self.client.post(&url).json(&body).send().await {
+                    let resp = match self
+                        .client
+                        .post(&url)
+                        .header("x-goog-api-key", api_key)
+                        .json(&body)
+                        .send()
+                        .await
+                    {
                         Ok(r) => r,
                         Err(e) => {
                             last_err = format!("gemini ({m}) request error: {e}");
@@ -147,10 +206,8 @@ impl RealLlmGateway {
                         .unwrap_or(450);
                     meter.record_call(tier, in_tok, out_tok);
 
-                    if let Some(txt) =
-                        payload["candidates"][0]["content"]["parts"][0]["text"].as_str()
-                    {
-                        text_out = Some(txt.to_string());
+                    if let Some(txt) = extract_gemini_response_text(&payload) {
+                        text_out = Some(txt);
                         break;
                     } else {
                         last_err = format!("gemini ({m}) missing text in response: {payload}");
@@ -807,10 +864,8 @@ impl GeminiEmbeddingProvider {
     }
 
     async fn embed_remote(&self, text: &str) -> Result<Vec<f32>, String> {
-        let url = format!(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent?key={}",
-            self.api_key
-        );
+        let url =
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-embedding-001:embedContent";
         let clipped = clip_source_text(text, 2400);
         let body = json!({
             "model": "models/gemini-embedding-001",
@@ -820,7 +875,8 @@ impl GeminiEmbeddingProvider {
         });
         let resp = self
             .client
-            .post(&url)
+            .post(url)
+            .header("x-goog-api-key", &self.api_key)
             .json(&body)
             .send()
             .await

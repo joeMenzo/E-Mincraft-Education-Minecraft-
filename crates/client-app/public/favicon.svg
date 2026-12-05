@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" shape-rendering="crispEdges" role="img" aria-label="E-Minecraft Logo">
+  <defs>
+    <radialGradient id="xpGlow" cx="50%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#7FEF3F" stop-opacity="0.34"/>
+      <stop offset="60%" stop-color="#4AEDD9" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#14121A" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" fill="#14121A" stroke="#000000" stroke-width="4"/>
+  <rect x="6" y="6" width="116" height="116" fill="none" stroke="#2E2B39" stroke-width="2"/>
+  <rect x="6" y="6" width="116" height="116" fill="url(#xpGlow)"/>
+  <rect x="96" y="18" width="6" height="6" fill="#7FEF3F"/>
+  <rect x="106" y="28" width="4" height="4" fill="#4AEDD9"/>
+  <rect x="22" y="22" width="5" height="5" fill="#FCDC5F"/>
+  <rect x="90" y="10" width="4" height="4" fill="#9DF07A"/>
+  <polygon points="64,18 110,42 110,88 64,112 18,88 18,42" fill="#000000"/>
+  <polygon points="64,22 106,44 64,66 22,44" fill="#6FCF4A"/>
+  <polygon points="64,22 86,33 64,44 42,33" fill="#8AE063"/>
+  <polygon points="64,26 74,31 64,36 54,31" fill="#A4F27E"/>
+  <polygon points="36,41 46,46 36,51 26,46" fill="#59B837"/>
+  <polygon points="88,41 98,46 88,51 78,46" fill="#59B837"/>
+  <polygon points="64,52 74,57 64,62 54,57" fill="#59B837"/>
+  <polygon points="22,44 64,66 64,108 22,86" fill="#9B6A3C"/>
+  <polygon points="22,44 64,66 64,76 54,71 54,75 44,70 44,65 32,59 32,64 22,59" fill="#57B536"/>
+  <polygon points="26,76 34,80 34,86 26,82" fill="#7D522D"/>
+  <polygon points="52,92 60,96 60,102 52,98" fill="#7D522D"/>
+  <polygon points="106,44 64,66 64,108 106,86" fill="#5E5D6B"/>
+  <polygon points="106,44 64,66 64,76 74,71 74,75 84,70 84,65 96,59 96,64 106,59" fill="#46962B"/>
+  <polygon points="72,78 82,73 82,81 72,86" fill="#7FEF3F"/>
+  <polygon points="74,79 80,76 80,80 74,83" fill="#D5FFB8"/>
+  <polygon points="88,68 96,64 96,71 88,75" fill="#4AEDD9"/>
+  <polygon points="90,69 94,67 94,70 90,72" fill="#D4FFF9"/>
+  <polygon points="86,84 96,79 96,87 86,92" fill="#7FEF3F"/>
+  <polygon points="70,94 78,90 78,97 70,101" fill="#4AEDD9"/>
+  <polygon points="98,74 104,71 104,78 98,81" fill="#43424E"/>
+  <polygon points="68,86 74,83 74,89 68,92" fill="#43424E"/>
+  <g transform="matrix(1, 0.52, 0, 1, 0, 0)">
+    <path d="M31,51 h24 v6 h-17 v6 h14 v6 h-14 v7 h17 v6 h-24 z" fill="#14121A" fill-opacity="0.72"/>
+    <path d="M29,49 h24 v6 h-17 v6 h14 v6 h-14 v7 h17 v6 h-24 z" fill="#FFFFFF"/>
+  </g>
+</svg>

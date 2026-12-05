@@ -321,6 +321,75 @@ paths:
       responses:
         '202': {description: Accepted}
         '400': {$ref: '#/components/responses/Error'}
+  /api/plans:
+    get:
+      operationId: getPlansCatalog
+      security: []
+      description: Published monthly subscription plans and PDF upload limits.
+      responses:
+        '200':
+          description: Monthly plans catalog
+          content: {application/json: {schema: {$ref: '#/components/schemas/PlansCatalogResponse'}}}
+  /api/billing/me:
+    get:
+      operationId: getMyBilling
+      description: Authenticated user's active monthly plan, upload usage, and any active Pro custom exception.
+      responses:
+        '200':
+          description: Current monthly plan entitlement
+          content: {application/json: {schema: {$ref: '#/components/schemas/PlanEntitlement'}}}
+  /api/billing/plan:
+    put:
+      operationId: updateMyPlan
+      description: Updates the authenticated user's monthly plan (free, plus, pro, ultra).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan: {$ref: '#/components/schemas/PlanTier'}
+      responses:
+        '200':
+          description: Updated monthly plan entitlement
+          content: {application/json: {schema: {$ref: '#/components/schemas/PlanEntitlement'}}}
+  /api/admin/pro-exceptions:
+    get:
+      operationId: listProExceptions
+      description: Admin-only (X-Admin-Key) list of explicit Pro custom PDF upload exceptions.
+      responses:
+        '200':
+          description: Active Pro custom exceptions
+          content: {application/json: {schema: {$ref: '#/components/schemas/ProExceptionListResponse'}}}
+        '403': {$ref: '#/components/responses/Error'}
+  /api/admin/users/{id}/pro-exception:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    put:
+      operationId: grantProException
+      description: Admin-only (X-Admin-Key) explicit custom monthly PDF limit override for a selected Pro customer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/GrantProExceptionRequest'}
+      responses:
+        '200':
+          description: Updated Pro customer entitlement with explicit exception
+          content: {application/json: {schema: {$ref: '#/components/schemas/PlanEntitlement'}}}
+        '400': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: revokeProException
+      description: Admin-only (X-Admin-Key) revocation of a selected Pro customer's custom exception.
+      responses:
+        '200':
+          description: Updated Pro customer entitlement reverted to published limit
+          content: {application/json: {schema: {$ref: '#/components/schemas/PlanEntitlement'}}}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
 components:
   securitySchemes:
     BearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -832,3 +901,67 @@ components:
             retryable: {type: boolean}
             suggested_action: {type: [string, "null"]}
             trace_id: {type: string}
+    PlanTier:
+      type: string
+      enum: [free, plus, pro, ultra]
+    PlanSpec:
+      type: object
+      required: [id, name, monthly_price_usd, monthly_price_cents, billing_interval, price_display, monthly_pdf_limit, supports_custom_exceptions, tagline, features]
+      properties:
+        id: {$ref: '#/components/schemas/PlanTier'}
+        name: {type: string}
+        monthly_price_usd: {type: integer}
+        monthly_price_cents: {type: integer}
+        billing_interval: {type: string}
+        price_display: {type: string}
+        monthly_pdf_limit: {type: integer}
+        supports_custom_exceptions: {type: boolean}
+        tagline: {type: string}
+        features: {type: array, items: {type: string}}
+    PlansCatalogResponse:
+      type: object
+      required: [currency, billing_interval, plans]
+      properties:
+        currency: {type: string}
+        billing_interval: {type: string}
+        plans: {type: array, items: {$ref: '#/components/schemas/PlanSpec'}}
+    ProCustomException:
+      type: object
+      required: [user_id, custom_monthly_pdf_limit, reason, granted_by, granted_at]
+      properties:
+        user_id: {type: string, format: uuid}
+        custom_monthly_pdf_limit: {type: integer, minimum: 51}
+        reason: {type: string}
+        granted_by: {type: string}
+        granted_at: {type: string, format: date-time}
+        expires_at: {type: [string, "null"], format: date-time}
+    PlanEntitlement:
+      type: object
+      required: [user_id, plan, plan_name, monthly_price_usd, billing_interval, price_display, published_monthly_pdf_limit, effective_monthly_pdf_limit, uploads_used_this_month, uploads_remaining, period_start, period_resets_at]
+      properties:
+        user_id: {type: string, format: uuid}
+        plan: {$ref: '#/components/schemas/PlanTier'}
+        plan_name: {type: string}
+        monthly_price_usd: {type: integer}
+        billing_interval: {type: string}
+        price_display: {type: string}
+        published_monthly_pdf_limit: {type: integer}
+        effective_monthly_pdf_limit: {type: integer}
+        uploads_used_this_month: {type: integer}
+        uploads_remaining: {type: integer}
+        period_start: {type: string, format: date-time}
+        period_resets_at: {type: string, format: date-time}
+        custom_exception: {$ref: '#/components/schemas/ProCustomException'}
+    GrantProExceptionRequest:
+      type: object
+      required: [custom_monthly_pdf_limit, reason]
+      properties:
+        custom_monthly_pdf_limit: {type: integer, minimum: 51, maximum: 10000}
+        reason: {type: string, minLength: 4}
+        granted_by: {type: string}
+        expires_at: {type: [string, "null"], format: date-time}
+    ProExceptionListResponse:
+      type: object
+      required: [exceptions]
+      properties:
+        exceptions: {type: array, items: {$ref: '#/components/schemas/ProCustomException'}}

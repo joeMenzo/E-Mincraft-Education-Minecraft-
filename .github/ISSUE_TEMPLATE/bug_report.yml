@@ -1,0 +1,36 @@
+name: Bug Report
+description: Report a bug in E-Minecraft (backend, WASM frontend, AI pipeline, or billing/plans)
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly and concisely.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce this issue? (Include whether you used local WASM mode or emc-server.)
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Frontend (WASM / wgpu / UI)
+        - Backend (Axum API / Auth / Plans)
+        - AI Pipeline (Gemini / OpenAI / Quizzes)
+        - PDF Ingestion / Arabic RTL
+        - Deployment / CI
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser, OS, Rust/Trunk versions (never paste API keys or secrets!).

@@ -1,0 +1,19 @@
+name: Feature Request
+description: Propose a new feature, biome, gameplay mechanic, or study tool for E-Minecraft
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or learning goal
+      description: What learner or educator workflow does this improve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior, UI, or API changes you envision.
+    validations:
+      required: true

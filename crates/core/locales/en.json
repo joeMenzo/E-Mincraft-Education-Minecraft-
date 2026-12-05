@@ -80,6 +80,10 @@
       "sign_title": "Invalid Crafting Recipe!",
       "sign_body": "One or more request fields did not match the expected format."
     },
+    "PLAN_UPLOAD_LIMIT_REACHED": {
+      "sign_title": "Monthly PDF Limit Reached!",
+      "sign_body": "You have used all PDF uploads included in your current monthly plan. Visit Plans to upgrade for more monthly PDF uploads."
+    },
     "RATE_LIMITED": {
       "sign_title": "Catch Your Breath, Miner!",
       "sign_body": "You're sending requests too quickly. Wait a moment before swinging your pickaxe again."

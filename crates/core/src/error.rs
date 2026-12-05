@@ -27,6 +27,7 @@ pub enum ErrorCode {
     InvalidAttemptNonce,
     SourceDeletedRebuildUnavailable,
     ValidationFailed,
+    PlanUploadLimitReached,
     RateLimited,
     LlmStageTimeout,
     ManifestValidationFailed,
@@ -56,6 +57,7 @@ impl ErrorCode {
             Self::InvalidAttemptNonce => "INVALID_ATTEMPT_NONCE",
             Self::SourceDeletedRebuildUnavailable => "SOURCE_DELETED_REBUILD_UNAVAILABLE",
             Self::ValidationFailed => "VALIDATION_FAILED",
+            Self::PlanUploadLimitReached => "PLAN_UPLOAD_LIMIT_REACHED",
             Self::RateLimited => "RATE_LIMITED",
             Self::LlmStageTimeout => "LLM_STAGE_TIMEOUT",
             Self::ManifestValidationFailed => "MANIFEST_VALIDATION_FAILED",
@@ -70,7 +72,8 @@ impl ErrorCode {
             Self::Forbidden
             | Self::GuardianRequiresDiamondPickaxe
             | Self::InsightCrystalRequiresIron
-            | Self::RegionLocked => 403,
+            | Self::RegionLocked
+            | Self::PlanUploadLimitReached => 403,
             Self::NotFound => 404,
             Self::RevisionConflict
             | Self::InvalidAttemptNonce
@@ -122,6 +125,7 @@ impl ErrorCode {
             Self::InvalidAttemptNonce => Some("refetch_quiz"),
             Self::SourceDeletedRebuildUnavailable => Some("reopen"),
             Self::RateLimited => Some("wait"),
+            Self::PlanUploadLimitReached => Some("upgrade_plan"),
             Self::LlmStageTimeout | Self::ManifestValidationFailed => Some("retry_build"),
             Self::Internal => Some("retry"),
             Self::Forbidden | Self::NotFound | Self::ValidationFailed => None,
