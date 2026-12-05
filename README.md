@@ -36,8 +36,10 @@
 | Upload & World Forge | Playable 3D Voxel World & HUD |
 | :---: | :---: |
 | ![E-Minecraft Landing and PDF Upload](docs/assets/screenshot-landing.png) | ![E-Minecraft 3D Voxel World Viewport](docs/assets/screenshot-world.png) |
-| **Knowledge Unit Popup (Learn, Mind Map & Quiz)** | **World Library Shelf** |
-| ![E-Minecraft Knowledge Popup](docs/assets/screenshot-popup.png) | ![E-Minecraft World Library Shelf](docs/assets/screenshot-library.png) |
+| **Knowledge Unit Popup (Learn, Mind Map & Quiz)** | **Monthly Plans & PDF Limits (`/pricing`)** |
+| ![E-Minecraft Knowledge Popup](docs/assets/screenshot-popup.png) | ![E-Minecraft Monthly Plans Page](docs/assets/screenshot-pricing.png) |
+| **World Library Shelf** | |
+| ![E-Minecraft World Library Shelf](docs/assets/screenshot-library.png) | |
 
 ---
 
@@ -191,7 +193,7 @@ All repository visuals and app screenshots are organized under [`docs/assets/`](
 - `docs/assets/logo.png` & `docs/assets/logo.svg` — Official E-Minecraft isometric voxel emblem
 - `docs/assets/hero-banner.png` — README hero banner
 - `docs/assets/social-preview.png` — 1280×640 GitHub Social Preview graphic (upload under **Repository Settings → General → Social preview**)
-- `docs/assets/screenshot-landing.png`, `screenshot-world.png`, `screenshot-popup.png`, `screenshot-library.png` — Real app captures
+- `docs/assets/screenshot-landing.png`, `screenshot-world.png`, `screenshot-popup.png`, `screenshot-pricing.png`, `screenshot-library.png` — Real app captures
 - `crates/client-app/public/logo.svg` & `crates/client-app/public/favicon.svg` — Pixel grass-block `E` app logo and browser favicon
 
 ---
