@@ -163,6 +163,10 @@ pub fn WorldPage() -> impl IntoView {
             }
             // Populate seamless baseline terrain across any still-locked regions so zero void gaps appear
             sim.world.fill_unloaded_terrain_baseline(&manifest);
+            // Guarantee the player is never spawned or restored embedded inside solid blocks
+            sim.ensure_safe_player_position();
+            // Keep simulation paused until the device-picker / initial modal is dismissed
+            sim.set_paused(session.any_modal_open());
             // Gently pitch camera slightly downward (-0.18 rad) on first load if pitch is 0
             // so the player immediately sees voxel terrain & glowing ores ahead!
             if sim.player.pitch.abs() < 0.001 {
@@ -434,6 +438,7 @@ pub fn WorldPage() -> impl IntoView {
                                 sim_sv.update_value(|sim_opt| {
                                     if let Some(sim) = sim_opt.as_mut() {
                                         sim.world.load_region(&reg, &m_c, p_c.as_ref());
+                                        sim.ensure_safe_player_position();
                                     }
                                 });
                                 session.kus.update(|map| {

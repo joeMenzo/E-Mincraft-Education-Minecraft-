@@ -507,9 +507,14 @@ pub fn generate_region_chunks_with_theme(
                                     IDX_GRASS
                                 } else if y == surf_y + 1 && is_curr {
                                     IDX_ORE
-                                } else if y == surf_y + 1 && !is_curr && dec_roll < 4 {
+                                } else if y == surf_y + 1 && !is_curr && !near_spawn && dec_roll < 4
+                                {
                                     IDX_FLOWER
-                                } else if y == surf_y + 1 && !is_curr && dec_roll == 4 {
+                                } else if y == surf_y + 1
+                                    && !is_curr
+                                    && !near_spawn
+                                    && dec_roll == 4
+                                {
                                     IDX_LANTERN
                                 } else {
                                     IDX_AIR

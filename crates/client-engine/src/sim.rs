@@ -474,7 +474,10 @@ impl WorldSimulation {
             let safe = self.nearest_beacon_respawn();
             self.player.position = Vec3::from_array(safe);
             self.player.velocity = Vec3::ZERO;
-            events.push(SimEvent::CozyRespawned { at: safe });
+            self.ensure_safe_player_position();
+            events.push(SimEvent::CozyRespawned {
+                at: self.player.position.to_array(),
+            });
         }
 
         // 6. Track current region crossing
@@ -961,7 +964,106 @@ impl WorldSimulation {
         });
     }
 
+    /// Ensures the player is standing in open air (never embedded inside solid blocks or trapped
+    /// below terrain). Scans upward from the player's current column first (preserving cave interiors
+    /// below roofs), then searches nearby columns and the world spawn if needed.
+    pub fn ensure_safe_player_position(&mut self) -> bool {
+        if self.world.chunks.is_empty() {
+            return false;
+        }
+        let cur = if self.player.position.is_finite() {
+            self.player.position
+        } else {
+            Vec3::from_array(self.spawn_point)
+        };
+        if self.player.position.is_finite()
+            && cur.y >= 1.5
+            && !self.aabb_collides_with_height(cur, PLAYER_HEIGHT)
+        {
+            return false;
+        }
+
+        let max_y = (self.world.size_y - 3).max(2);
+        let find_open_y = |x: f32, z: f32, start_y: i32| -> Option<f32> {
+            // 1. Scan upward from `start_y` looking for solid floor at `y - 1` and clear standing AABB
+            for y in start_y.clamp(2, max_y)..=max_y {
+                let candidate = Vec3::new(x, y as f32, z);
+                if self.has_support_below(x, y as f32, z)
+                    && !self.aabb_collides_with_height(candidate, PLAYER_HEIGHT)
+                {
+                    return Some(y as f32);
+                }
+            }
+            // 2. Fallback: scan from y = 2 upward in case start_y was above the only floor (e.g. cave roof)
+            for y in 2..start_y.clamp(2, max_y) {
+                let candidate = Vec3::new(x, y as f32, z);
+                if self.has_support_below(x, y as f32, z)
+                    && !self.aabb_collides_with_height(candidate, PLAYER_HEIGHT)
+                {
+                    return Some(y as f32);
+                }
+            }
+            None
+        };
+
+        let clamped_x = cur.x.clamp(2.5, (self.world.size_x as f32) - 2.5);
+        let clamped_z = cur.z.clamp(2.5, (self.world.size_z as f32) - 2.5);
+        let start_y = (cur.y.floor() as i32).clamp(2, max_y);
+
+        // Try current column first
+        if let Some(safe_y) = find_open_y(clamped_x, clamped_z, start_y) {
+            self.player.position = Vec3::new(clamped_x, safe_y, clamped_z);
+            self.player.velocity = Vec3::ZERO;
+            self.player.on_ground = true;
+            self.player.crouching = false;
+            self.player.current_height = PLAYER_HEIGHT;
+            self.player.current_eye_height = PLAYER_EYE_HEIGHT;
+            return true;
+        }
+
+        // Try expanding spiral around current position, then around world spawn
+        let origins = [
+            (clamped_x.floor() as i32, clamped_z.floor() as i32, start_y),
+            (
+                self.spawn_point[0].floor() as i32,
+                self.spawn_point[2].floor() as i32,
+                (self.spawn_point[1].floor() as i32).clamp(2, max_y),
+            ),
+        ];
+        for (ox, oz, oy) in origins {
+            for r in 0..=6i32 {
+                for dx in -r..=r {
+                    for dz in -r..=r {
+                        if r > 0 && dx.abs() != r && dz.abs() != r {
+                            continue;
+                        }
+                        let tx = (ox + dx).clamp(2, self.world.size_x - 3);
+                        let tz = (oz + dz).clamp(2, self.world.size_z - 3);
+                        let fx = tx as f32 + 0.5;
+                        let fz = tz as f32 + 0.5;
+                        if let Some(safe_y) = find_open_y(fx, fz, oy) {
+                            self.player.position = Vec3::new(fx, safe_y, fz);
+                            self.player.velocity = Vec3::ZERO;
+                            self.player.on_ground = true;
+                            self.player.crouching = false;
+                            self.player.current_height = PLAYER_HEIGHT;
+                            self.player.current_eye_height = PLAYER_EYE_HEIGHT;
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        false
+    }
+
     fn move_with_collision(&mut self, dt: f32) {
+        // Rescue immediately if player ever starts a frame overlapping solid terrain
+        if self.aabb_collides(self.player.position) {
+            self.ensure_safe_player_position();
+        }
+
         let mut pos = self.player.position;
         let vel = self.player.velocity;
 
@@ -992,7 +1094,31 @@ impl WorldSimulation {
             self.player.on_ground = false;
         } else {
             if vel.y < 0.0 {
-                pos.y = pos.y.floor();
+                // Snap cleanly onto the top face of the highest colliding floor voxel (never downward into solid!)
+                let min_x = (pos.x - PLAYER_HALF_WIDTH).floor() as i32;
+                let max_x = (pos.x + PLAYER_HALF_WIDTH).floor() as i32;
+                let min_z = (pos.z - PLAYER_HALF_WIDTH).floor() as i32;
+                let max_z = (pos.z + PLAYER_HALF_WIDTH).floor() as i32;
+                let foot_y = next_y.floor() as i32;
+                let top_check_y = pos.y.floor() as i32;
+                let mut snapped_y = pos.y.ceil();
+                let mut found_floor = false;
+                for bx in min_x..=max_x {
+                    for bz in min_z..=max_z {
+                        for by in foot_y..=top_check_y {
+                            if self.world.get_voxel(bx, by, bz).is_solid() {
+                                let top = (by + 1) as f32;
+                                if !found_floor || top > snapped_y {
+                                    snapped_y = top;
+                                    found_floor = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                if found_floor && !self.aabb_collides(Vec3::new(pos.x, snapped_y, pos.z)) {
+                    pos.y = snapped_y;
+                }
                 self.player.on_ground = true;
             }
             self.player.velocity.y = 0.0;
@@ -1289,6 +1415,58 @@ mod tests {
         assert!(
             sim.dropped_items.is_empty(),
             "Picked-up item must be removed from the world"
+        );
+    }
+
+    #[test]
+    fn test_embedded_player_is_rescued_above_blocks_and_can_move_freely() {
+        let mut sim = test_sim_with_flat_floor(10);
+        // Simulate spawning / restoring deep inside solid terrain blocks
+        sim.player.position = Vec3::new(8.5, 8.2, 8.5);
+        sim.player.on_ground = false;
+
+        let rescued = sim.ensure_safe_player_position();
+        assert!(
+            rescued,
+            "Embedded player must be rescued out of solid blocks"
+        );
+        assert!(
+            (sim.player.position.y - 11.0).abs() < 1e-3,
+            "Player should stand cleanly on top of floor y=10 (pos.y=11.0), got {}",
+            sim.player.position.y
+        );
+
+        // Verify WASD movement works freely after rescue
+        let start_z = sim.player.position.z;
+        sim.player.set_yaw_pitch(0.0, 0.0);
+        sim.input.forward = true;
+        for _ in 0..15 {
+            sim.step(0.03);
+        }
+        assert!(
+            sim.player.position.z < start_z - 1.0,
+            "Player must move freely forward after safe-spawn rescue"
+        );
+    }
+
+    #[test]
+    fn test_rescue_under_cavern_ceiling_keeps_player_on_cavern_floor() {
+        let mut sim = test_sim_with_flat_floor(10);
+        // Add a solid cave ceiling from y=16..=20
+        for x in 6..=10 {
+            for z in 6..=10 {
+                for y in 16..=20 {
+                    sim.world.set_voxel(x, y, z, VoxelId::DeepslateBlock);
+                }
+            }
+        }
+        // Embed player inside the cavern floor at y=9
+        sim.player.position = Vec3::new(8.5, 9.0, 8.5);
+        assert!(sim.ensure_safe_player_position());
+        assert!(
+            (sim.player.position.y - 11.0).abs() < 1e-3,
+            "Cavern rescue must place player on cave floor y=11, not on roof y=21; got {}",
+            sim.player.position.y
         );
     }
 }
