@@ -44,7 +44,7 @@ pub fn InventoryModal(#[prop(into)] on_drop_item: Callback<(String, u32)>) -> im
             if prev_focus.with_value(|v| v.is_none()) {
                 prev_focus.set_value(capture_active_element());
             }
-            if let Some(el) = modal_ref.get() {
+            if let Some(el) = modal_ref.get_untracked() {
                 focus_first_in_container(el.as_ref());
             }
         } else {
@@ -84,19 +84,12 @@ pub fn InventoryModal(#[prop(into)] on_drop_item: Callback<(String, u32)>) -> im
     };
 
     view! {
+        // Outer closure reads ONLY `session.inventory_open.get()` so slot selection,
+        // item moves, and crafting updates NEVER remount the dialog or trigger Effect loops.
         {move || {
             if !session.inventory_open.get() {
                 return None;
             }
-            let inv = session.inventory.get();
-            let sel = selected_slot.get();
-            let only_ready = craftable_only.get();
-            let ready_count = CRAFTING_RECIPES
-                .iter()
-                .filter(|r| inv.can_craft(r))
-                .count();
-            let ready_tone = if ready_count > 0 { "xp" } else { "gold" };
-            let total_items = inv.total_item_count();
 
             Some(view! {
                 <div
@@ -107,7 +100,7 @@ pub fn InventoryModal(#[prop(into)] on_drop_item: Callback<(String, u32)>) -> im
                     data-testid="inventory-modal"
                     node_ref=modal_ref
                     on:mousedown=move |ev: web_sys::MouseEvent| {
-                        if let Some(el) = modal_ref.get() {
+                        if let Some(el) = modal_ref.get_untracked() {
                             if ev.target().map(|t| t == *el.as_ref()).unwrap_or(false) {
                                 close.run(());
                             }
@@ -118,7 +111,7 @@ pub fn InventoryModal(#[prop(into)] on_drop_item: Callback<(String, u32)>) -> im
                             ev.prevent_default();
                             ev.stop_propagation();
                             close.run(());
-                        } else if let Some(el) = modal_ref.get() {
+                        } else if let Some(el) = modal_ref.get_untracked() {
                             trap_tab_in_container(&ev, el.as_ref());
                         }
                     }
@@ -132,6 +125,19 @@ pub fn InventoryModal(#[prop(into)] on_drop_item: Callback<(String, u32)>) -> im
                             on_close=close
                         />
 
+                        {move || {
+                            let inv = session.inventory.get();
+                            let sel = selected_slot.get();
+                            let only_ready = craftable_only.get();
+                            let ready_count = CRAFTING_RECIPES
+                                .iter()
+                                .filter(|r| inv.can_craft(r))
+                                .count();
+                            let ready_tone = if ready_count > 0 { "xp" } else { "gold" };
+                            let total_items = inv.total_item_count();
+                            let active_hotbar = session.active_hotbar_slot.get();
+
+                            view! {
                         <div class="mc-inv-layout">
                             // Left Column: Backpack + Hotbar + Selected Item Actions
                             <section class="mc-inv-col" aria-label="Player inventory slots">
@@ -209,7 +215,7 @@ pub fn InventoryModal(#[prop(into)] on_drop_item: Callback<(String, u32)>) -> im
                                     {(0..HOTBAR_SLOTS).map(|idx| {
                                         let stack = inv.slot(idx).cloned();
                                         let is_sel = sel == Some(idx);
-                                        let is_active = session.active_hotbar_slot.get() == idx;
+                                        let is_active = active_hotbar == idx;
                                         let slot_num = idx + 1;
                                         let title = stack
                                             .as_ref()
@@ -483,6 +489,8 @@ pub fn InventoryModal(#[prop(into)] on_drop_item: Callback<(String, u32)>) -> im
                                 </div>
                             </section>
                         </div>
+                            }
+                        }}
                     </McSilverPanel>
                 </div>
             })

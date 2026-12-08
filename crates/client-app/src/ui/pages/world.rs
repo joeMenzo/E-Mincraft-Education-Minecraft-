@@ -91,6 +91,7 @@ pub fn WorldPage() -> impl IntoView {
     let sim_sv = StoredValue::new_local(None::<WorldSimulation>);
     let renderer_sv = StoredValue::new_local(None::<Box<dyn WorldRenderer>>);
     let ignored_keys = StoredValue::new_local(HashSet::<String>::new());
+    let held_keys = StoredValue::new_local(HashSet::<String>::new());
     #[cfg(target_arch = "wasm32")]
     let hover_ndc = StoredValue::new_local(None::<[f32; 2]>);
     let last_modal_open = StoredValue::new_local(false);
@@ -349,6 +350,11 @@ pub fn WorldPage() -> impl IntoView {
                                 on_popup_open(sim, ig);
                             } else {
                                 on_popup_close(sim, ig);
+                                // Only suppress keys that are actually held down right now, so closing
+                                // a modal with a mouse click never swallows the very next `E` press!
+                                held_keys.with_value(|held| {
+                                    ig.retain(|k| held.contains(k));
+                                });
                             }
                         });
                     }
@@ -741,6 +747,9 @@ pub fn WorldPage() -> impl IntoView {
                     }
 
                     let code = ke.code();
+                    held_keys.update_value(|h| {
+                        h.insert(code.clone());
+                    });
                     if ignored_keys.with_value(|ig| ig.contains(&code)) {
                         return;
                     }
@@ -908,6 +917,9 @@ pub fn WorldPage() -> impl IntoView {
                         return;
                     };
                     let code = ke.code();
+                    held_keys.update_value(|h| {
+                        h.remove(&code);
+                    });
                     ignored_keys.update_value(|ig| {
                         ig.remove(&code);
                     });
@@ -931,6 +943,17 @@ pub fn WorldPage() -> impl IntoView {
                                 "ArrowUp" | "ArrowDown" => sim.input.key_look_delta.y = 0.0,
                                 _ => {}
                             }
+                        }
+                    });
+                }));
+
+                // blur -> clear latched keys if window loses focus
+                list.push(gloo_events::EventListener::new(&win, "blur", move |_| {
+                    held_keys.update_value(|h| h.clear());
+                    ignored_keys.update_value(|ig| ig.clear());
+                    sim_sv.update_value(|sim_opt| {
+                        if let Some(sim) = sim_opt.as_mut() {
+                            sim.input.clear_all();
                         }
                     });
                 }));

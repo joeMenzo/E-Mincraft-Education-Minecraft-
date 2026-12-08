@@ -1,9 +1,45 @@
 //! Reusable Minecraft-authentic chrome primitives (`PRD §10.1`, `ERP.html`).
 
 use crate::state::ThemeStore;
-use emc_core::ToolTier;
+use emc_core::{ToolTier, WorldTheme};
 use emc_engine::{pickaxe_svg_markup, play_global_sound, ProceduralAtlas, SoundCue, TextureLayer};
 use leptos::prelude::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+type BlockSvgCacheKey = (WorldTheme, u32, TextureLayer, bool, u8, bool);
+
+thread_local! {
+    static ATLAS_CACHE: RefCell<HashMap<(WorldTheme, u32), ProceduralAtlas>> =
+        RefCell::new(HashMap::new());
+    static BLOCK_SVG_CACHE: RefCell<HashMap<BlockSvgCacheKey, String>> =
+        RefCell::new(HashMap::new());
+}
+
+fn cached_block_svg(
+    theme: WorldTheme,
+    seed: u32,
+    layer: TextureLayer,
+    cb: bool,
+    crack_stage: u8,
+    animate_emissive: bool,
+) -> String {
+    let key = (theme, seed, layer, cb, crack_stage, animate_emissive);
+    BLOCK_SVG_CACHE.with(|cache| {
+        if let Some(hit) = cache.borrow().get(&key) {
+            return hit.clone();
+        }
+        let svg = ATLAS_CACHE.with(|atlases| {
+            let mut map = atlases.borrow_mut();
+            let atlas = map
+                .entry((theme, seed))
+                .or_insert_with(|| ProceduralAtlas::build(theme, seed));
+            atlas.block_svg_markup(layer, cb, crack_stage, animate_emissive)
+        });
+        cache.borrow_mut().insert(key, svg.clone());
+        svg
+    })
+}
 
 /// Returns `true` when `text` contains any Arabic character so short titles, chips,
 /// and inline labels switch to proper connected Arabic shaping without letter-spacing.
@@ -388,8 +424,7 @@ pub fn BlockIcon(
             ),
             None => (emc_core::WorldTheme::ClassicOverworld, false, false),
         };
-        let atlas = ProceduralAtlas::build(theme, seed);
-        atlas.block_svg_markup(layer, cb, crack_stage, !reduced)
+        cached_block_svg(theme, seed, layer, cb, crack_stage, !reduced)
     });
 
     let cls = if bob {
