@@ -4,11 +4,11 @@
 //! Settings Gear, FIFO Advancement Toast Stack (max 3 visible, hover-pause, 5s dwell),
 //! Offline/Streaming/Mini-World banners, and Captions Pulse Bar.
 
+use crate::gameplay::{item_display_name, item_visual, ItemVisual, HOTBAR_SLOTS};
 use crate::state::{ControlDeviceMode, SyncStatus, WorldSessionStore};
 use crate::ui::primitives::{
     BlockIcon, McChip, McIconButton, McProgressBar, McProgressVariant, McSign, PickaxeIcon,
 };
-use emc_core::ToolTier;
 use emc_engine::{play_global_sound, SoundCue, TextureLayer};
 use leptos::prelude::*;
 
@@ -18,18 +18,6 @@ pub fn WorldHud(
     #[prop(into)] on_select_hotbar: Callback<usize>,
 ) -> impl IntoView {
     let session = expect_context::<WorldSessionStore>();
-
-    let hotbar_items: [(usize, &'static str, Option<TextureLayer>); 9] = [
-        (0, "Pickaxe", None),
-        (1, "Oak Planks", Some(TextureLayer::OakPlanks)),
-        (2, "Cobblestone", Some(TextureLayer::Cobblestone)),
-        (3, "Lantern", Some(TextureLayer::Lantern)),
-        (4, "Torch", Some(TextureLayer::Torch)),
-        (5, "Beacon of Recall", Some(TextureLayer::BeaconOfRecall)),
-        (6, "Codex (E)", Some(TextureLayer::LoreBookshelf)),
-        (7, "World Map (M)", Some(TextureLayer::ChapterStone)),
-        (8, "Advancements (Tab)", Some(TextureLayer::Gold)),
-    ];
 
     view! {
         <div class="mc-hud" data-testid="world-hud">
@@ -232,6 +220,38 @@ pub fn WorldHud(
                         })
                     }}
                     <McIconButton
+                        id="hud-inventory-btn"
+                        aria_label="Open Inventory and Crafting (E)"
+                        pressed=Signal::derive(move || session.inventory_open.get())
+                        on_click=Callback::new(move |_| session.inventory_open.update(|v| *v = !*v))
+                    >
+                        "🎒"
+                    </McIconButton>
+                    <McIconButton
+                        id="hud-codex-btn"
+                        aria_label="Open Knowledge Codex (C)"
+                        pressed=Signal::derive(move || session.codex_open.get())
+                        on_click=Callback::new(move |_| session.codex_open.update(|v| *v = !*v))
+                    >
+                        "📖"
+                    </McIconButton>
+                    <McIconButton
+                        id="hud-map-btn"
+                        aria_label="Open World Map (M)"
+                        pressed=Signal::derive(move || session.map_open.get())
+                        on_click=Callback::new(move |_| session.map_open.update(|v| *v = !*v))
+                    >
+                        "🗺"
+                    </McIconButton>
+                    <McIconButton
+                        id="hud-adv-btn"
+                        aria_label="Open Advancements (Tab)"
+                        pressed=Signal::derive(move || session.adv_tree_open.get())
+                        on_click=Callback::new(move |_| session.adv_tree_open.update(|v| *v = !*v))
+                    >
+                        "★"
+                    </McIconButton>
+                    <McIconButton
                         id="hud-mute-btn"
                         aria_label="Toggle master mute"
                         pressed=Signal::derive(move || !session.settings.get().muted)
@@ -302,50 +322,60 @@ pub fn WorldHud(
                 />
             </div>
 
-            // First-Person Left-Side Hand holding active tool/block
+            // First-Person Left-Side Hand holding active slot item (or bare hand when empty)
             {move || {
                 (!session.any_modal_open()).then(|| {
                     let slot = session.active_hotbar_slot.get();
                     let swinging = session.hand_swinging.get();
                     let moving = session.hand_moving.get();
-                    let tier_sig = Signal::derive(move || {
-                        session.progress.get().map(|p| p.tool_tier).unwrap_or(ToolTier::Wooden)
-                    });
-                    let cls = if swinging {
+                    let crouching = session.is_crouching.get();
+                    let active_stack = session.inventory.get().slot(slot).cloned();
+                    let base_cls = if swinging {
                         "mc-fp-hand-left mc-fp-hand-left--swinging"
                     } else if moving {
                         "mc-fp-hand-left mc-fp-hand-left--walking"
                     } else {
                         "mc-fp-hand-left mc-fp-hand-left--idle"
                     };
-                    let held_layer = match slot {
-                        1 => Some(TextureLayer::OakPlanks),
-                        2 => Some(TextureLayer::Cobblestone),
-                        3 => Some(TextureLayer::Lantern),
-                        4 => Some(TextureLayer::Torch),
-                        5 => Some(TextureLayer::BeaconOfRecall),
-                        6 => Some(TextureLayer::LoreBookshelf),
-                        7 => Some(TextureLayer::ChapterStone),
-                        8 => Some(TextureLayer::Gold),
-                        _ => None,
+                    let cls = if crouching {
+                        format!("{base_cls} mc-fp-hand-left--crouching")
+                    } else {
+                        base_cls.to_string()
                     };
                     view! {
                         <div class=cls aria-hidden="true" data-testid="left-hand-viewmodel">
                             <div class="mc-fp-arm">
-                                <div class="mc-fp-held-item">
-                                    {match held_layer {
-                                        None => view! { <PickaxeIcon tier=tier_sig size_px=88 /> }.into_any(),
-                                        Some(layer) => view! { <BlockIcon layer=layer size_px=68 /> }.into_any(),
-                                    }}
-                                </div>
+                                {active_stack.map(|st| {
+                                    let vis = item_visual(&st.item_id);
+                                    view! {
+                                        <div class="mc-fp-held-item">
+                                            {match vis {
+                                                ItemVisual::Pickaxe(tier) => {
+                                                    let tier_sig = Signal::derive(move || tier);
+                                                    view! { <PickaxeIcon tier=tier_sig size_px=88 /> }.into_any()
+                                                }
+                                                ItemVisual::Block(layer) => {
+                                                    view! { <BlockIcon layer=layer size_px=68 /> }.into_any()
+                                                }
+                                            }}
+                                        </div>
+                                    }
+                                })}
                             </div>
                         </div>
                     }
                 })
             }}
 
-            // Bottom-Center: Target Callout + XP Flash + Green XP Bar + Level + 9-Slot Hotbar
+            // Bottom-Center: Crouch Indicator + Target Callout + XP Flash + Green XP Bar + Level + 9-Slot Hotbar
             <div class="mc-hud__bottom">
+                {move || {
+                    session.is_crouching.get().then(|| view! {
+                        <div data-testid="crouch-indicator">
+                            <McChip tone="amethyst">"CROUCHING (SHIFT)"</McChip>
+                        </div>
+                    })
+                }}
                 {move || {
                     session.target_callout.get().map(|txt| {
                         let rtl = crate::ui::primitives::is_rtl_text(&txt);
@@ -386,8 +416,8 @@ pub fn WorldHud(
                     />
                 </div>
 
-                <div class="mc-hotbar" role="toolbar" aria-label="9-slot hotbar">
-                    {hotbar_items.into_iter().map(|(idx, title, layer_opt)| {
+                <div class="mc-hotbar" role="toolbar" aria-label="9-slot hotbar" data-testid="hud-hotbar">
+                    {(0..HOTBAR_SLOTS).map(|idx| {
                         let slot_num = idx + 1;
                         view! {
                             <button
@@ -397,22 +427,44 @@ pub fn WorldHud(
                                 } else {
                                     "mc-hotbar-slot"
                                 }
-                                title=title
-                                aria-label=format!("Slot {slot_num}: {title}")
+                                data-testid=format!("hotbar-slot-{idx}")
+                                title=move || {
+                                    session.inventory.get().slot(idx)
+                                        .map(|s| format!("{} (x{})", item_display_name(&s.item_id), s.count))
+                                        .unwrap_or_else(|| format!("Slot {slot_num}: Empty (Press E for Inventory)"))
+                                }
+                                aria-label=move || {
+                                    session.inventory.get().slot(idx)
+                                        .map(|s| format!("Slot {slot_num}: {} x{}", item_display_name(&s.item_id), s.count))
+                                        .unwrap_or_else(|| format!("Slot {slot_num}: Empty"))
+                                }
                                 on:click=move |_| {
                                     let _ = play_global_sound(&SoundCue::UiClick);
                                     on_select_hotbar.run(idx);
                                 }
                             >
                                 <span class="mc-hotbar-slot__num">{slot_num}</span>
-                                {match layer_opt {
-                                    None => {
-                                        let tier_sig = Signal::derive(move || {
-                                            session.progress.get().map(|p| p.tool_tier).unwrap_or(ToolTier::Wooden)
-                                        });
-                                        view! { <PickaxeIcon tier=tier_sig size_px=30 /> }.into_any()
-                                    }
-                                    Some(layer) => view! { <BlockIcon layer=layer size_px=28 /> }.into_any(),
+                                {move || {
+                                    session.inventory.get().slot(idx).cloned().map(|st| {
+                                        let vis = item_visual(&st.item_id);
+                                        let cnt = st.count;
+                                        view! {
+                                            <>
+                                                {match vis {
+                                                    ItemVisual::Pickaxe(tier) => {
+                                                        let tier_sig = Signal::derive(move || tier);
+                                                        view! { <PickaxeIcon tier=tier_sig size_px=30 /> }.into_any()
+                                                    }
+                                                    ItemVisual::Block(layer) => {
+                                                        view! { <BlockIcon layer=layer size_px=28 /> }.into_any()
+                                                    }
+                                                }}
+                                                {(cnt > 1).then(|| view! {
+                                                    <span class="mc-slot-count">{cnt}</span>
+                                                })}
+                                            </>
+                                        }
+                                    })
                                 }}
                             </button>
                         }

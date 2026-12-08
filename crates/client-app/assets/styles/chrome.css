@@ -882,6 +882,15 @@ textarea:focus-visible,
   animation: mc-hand-swing 0.24s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
+.mc-fp-hand-left--crouching {
+  bottom: -42px;
+  left: 20px;
+}
+
+.mc-fp-hand-left--crouching .mc-fp-arm {
+  transform: rotate(22deg) scale(0.94);
+}
+
 @keyframes mc-hand-idle {
   0%, 100% { transform: translate(0px, 0px) rotate(0deg); }
   50% { transform: translate(2px, -4px) rotate(0.8deg); }

@@ -137,3 +137,54 @@ fn fs_main(inp: VsOut) -> @location(0) vec4<f32> {
 
     return vec4<f32>(final_rgb, albedo.a);
 }
+
+// Physical dropped-item mini-block pipeline (reuses @group(0) FrameUniforms + @group(1) atlas)
+struct DropVsIn {
+    @location(0) world_pos: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) shade: f32,
+    @location(3) tex_layer: u32,
+};
+
+struct DropVsOut {
+    @builtin(position) clip_pos: vec4<f32>,
+    @location(0) world_pos: vec3<f32>,
+    @location(1) uv: vec2<f32>,
+    @location(2) shade: f32,
+    @location(3) @interpolate(flat) tex_layer: u32,
+};
+
+@vertex
+fn vs_drop(inp: DropVsIn) -> DropVsOut {
+    var out: DropVsOut;
+    out.clip_pos = u.view_proj * vec4<f32>(inp.world_pos, 1.0);
+    out.world_pos = inp.world_pos;
+    out.uv = inp.uv;
+    out.shade = inp.shade;
+    out.tex_layer = inp.tex_layer;
+    return out;
+}
+
+@fragment
+fn fs_drop(inp: DropVsOut) -> @location(0) vec4<f32> {
+    let albedo = sample_tile(inp.tex_layer, inp.uv);
+    if (albedo.a < 0.25) {
+        discard;
+    }
+
+    var rgb = albedo.rgb * (u.ambient_color.rgb * 0.48 + u.sun_color.rgb * inp.shade * 0.84);
+
+    let emis_mask = sample_tile(EMIS_BASE + inp.tex_layer, inp.uv).r;
+    if (emis_mask > 0.1) {
+        let pulse = 0.85 + 0.15 * sin(u.camera_pos.w * 2.2);
+        let glow_boost = 1.0 + u.sun_color.w * 0.28 * pulse;
+        rgb = mix(rgb, albedo.rgb * glow_boost, emis_mask);
+    }
+
+    let dist = distance(inp.world_pos, u.camera_pos.xyz);
+    let fog_start = u.fog_color.w * 0.52;
+    let fog_t = clamp((dist - fog_start) / max(1.0, u.fog_color.w - fog_start), 0.0, 1.0);
+    let final_rgb = mix(rgb, u.fog_color.rgb, fog_t * fog_t);
+
+    return vec4<f32>(final_rgb, albedo.a);
+}

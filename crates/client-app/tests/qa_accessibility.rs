@@ -9,6 +9,7 @@ use std::collections::HashSet;
 
 const POPUP_RS: &str = include_str!("../src/ui/popup.rs");
 const CODEX_RS: &str = include_str!("../src/ui/codex.rs");
+const INVENTORY_RS: &str = include_str!("../src/ui/inventory.rs");
 const ADV_RS: &str = include_str!("../src/ui/advancements.rs");
 const SETTINGS_RS: &str = include_str!("../src/ui/settings.rs");
 const GUARDIAN_RS: &str = include_str!("../src/ui/guardian.rs");
@@ -29,13 +30,14 @@ fn fr1102_nfr09_keyboard_only_path_and_default_keymap_no_conflicts() {
             "Duplicate default keybinding `{code}` for {action:?}"
         );
     }
-    // PRD §20.6 canonical keys
+    // Canonical keys with zero collisions
     assert_eq!(km.binding_for(KeyAction::MoveForward), "KeyW");
     assert_eq!(km.binding_for(KeyAction::MoveLeft), "KeyA");
     assert_eq!(km.binding_for(KeyAction::MoveBack), "KeyS");
     assert_eq!(km.binding_for(KeyAction::MoveRight), "KeyD");
     assert_eq!(km.binding_for(KeyAction::Jump), "Space");
-    assert_eq!(km.binding_for(KeyAction::Codex), "KeyE");
+    assert_eq!(km.binding_for(KeyAction::Inventory), "KeyE");
+    assert_eq!(km.binding_for(KeyAction::Codex), "KeyC");
     assert_eq!(km.binding_for(KeyAction::WorldMap), "KeyM");
     assert_eq!(km.binding_for(KeyAction::Advancements), "Tab");
     assert_eq!(km.binding_for(KeyAction::QuickQuiz), "KeyQ");
@@ -50,6 +52,7 @@ fn fr504_nfr09_esc_never_blocked_and_focus_trap_in_every_modal() {
     let modals = [
         ("popup.rs", POPUP_RS),
         ("codex.rs", CODEX_RS),
+        ("inventory.rs", INVENTORY_RS),
         ("advancements.rs", ADV_RS),
         ("settings.rs", SETTINGS_RS),
         ("guardian.rs", GUARDIAN_RS),
@@ -84,6 +87,8 @@ fn fr1102_captions_pulse_exists_for_every_gameplay_audio_cue() {
         SoundCue::QuizWrong,
         SoundCue::RuneDoorDissolve,
         SoundCue::GuardianFireworks,
+        SoundCue::ItemPickup,
+        SoundCue::CraftSuccess,
     ];
     for cue in &cues {
         let cap = cue.caption_text();

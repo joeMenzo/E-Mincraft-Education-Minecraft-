@@ -1,7 +1,7 @@
 //! Fine-grained reactive `WorldSessionStore` managing manifest, progress, KU/MindMap caches,
 //! single-popup state, FIFO advancement toasts (max 3 visible), settings, captions, and offline outbox.
 
-use crate::gameplay::KeymapConfig;
+use crate::gameplay::{KeymapConfig, PlayerInventory};
 use crate::net::ApiClient;
 use crate::state::{read_storage, write_storage};
 use chrono::Utc;
@@ -128,6 +128,8 @@ pub struct WorldSessionStore {
     pub visible_toasts: RwSignal<Vec<VisibleToast>>,
     pub pending_toasts: RwSignal<VecDeque<AdvancementToast>>,
     pub pending_major_insight: RwSignal<Option<AdvancementToast>>,
+    pub inventory: RwSignal<PlayerInventory>,
+    pub inventory_open: RwSignal<bool>,
     pub codex_open: RwSignal<bool>,
     pub adv_tree_open: RwSignal<bool>,
     pub pause_open: RwSignal<bool>,
@@ -154,6 +156,7 @@ pub struct WorldSessionStore {
     pub pdf_completed: RwSignal<bool>,
     pub hand_swinging: RwSignal<bool>,
     pub hand_moving: RwSignal<bool>,
+    pub is_crouching: RwSignal<bool>,
     pub device_mode: RwSignal<Option<ControlDeviceMode>>,
 }
 
@@ -171,7 +174,8 @@ impl WorldSessionStore {
             settings.force_2d = true;
         }
         if let Some(raw_km) = read_storage("emc_keymap_v1") {
-            if let Ok(km) = serde_json::from_str::<KeymapConfig>(&raw_km) {
+            if let Ok(mut km) = serde_json::from_str::<KeymapConfig>(&raw_km) {
+                km.normalize_legacy();
                 settings.keymap = km;
             }
         }
@@ -195,6 +199,8 @@ impl WorldSessionStore {
             visible_toasts: RwSignal::new(Vec::new()),
             pending_toasts: RwSignal::new(VecDeque::new()),
             pending_major_insight: RwSignal::new(None),
+            inventory: RwSignal::new(PlayerInventory::empty()),
+            inventory_open: RwSignal::new(false),
             codex_open: RwSignal::new(false),
             adv_tree_open: RwSignal::new(false),
             pause_open: RwSignal::new(false),
@@ -227,13 +233,24 @@ impl WorldSessionStore {
             pdf_completed: RwSignal::new(false),
             hand_swinging: RwSignal::new(false),
             hand_moving: RwSignal::new(false),
+            is_crouching: RwSignal::new(false),
             device_mode: RwSignal::new(None),
         }
+    }
+
+    pub fn sync_hotbar_from_inventory(&self) {
+        let hotbar_ids = self.inventory.get_untracked().hotbar_wire_ids();
+        self.progress.update(|opt| {
+            if let Some(p) = opt {
+                p.hotbar = hotbar_ids;
+            }
+        });
     }
 
     pub fn any_modal_open(&self) -> bool {
         self.device_mode.get().is_none()
             || self.active_popup.get().is_some()
+            || self.inventory_open.get()
             || self.codex_open.get()
             || self.adv_tree_open.get()
             || self.pause_open.get()
@@ -318,6 +335,7 @@ impl WorldSessionStore {
         self.next_popup_id.set(pid.wrapping_add(1));
 
         set_global_popup_ducked(true);
+        self.inventory_open.set(false);
         self.codex_open.set(false);
         self.adv_tree_open.set(false);
         self.map_open.set(false);

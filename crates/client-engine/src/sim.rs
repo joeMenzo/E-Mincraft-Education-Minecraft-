@@ -12,9 +12,15 @@ use rand_core::{RngCore, SeedableRng};
 use std::collections::VecDeque;
 
 pub const PLAYER_EYE_HEIGHT: f32 = 1.62;
+pub const PLAYER_CROUCH_EYE_HEIGHT: f32 = 1.27;
 pub const PLAYER_HALF_WIDTH: f32 = 0.30;
 pub const PLAYER_HEIGHT: f32 = 1.80;
+pub const PLAYER_CROUCH_HEIGHT: f32 = 1.50;
 pub const MAX_INTERACT_REACH: f32 = 5.0;
+pub const MAX_DROPPED_ITEMS: usize = 128;
+pub const DROP_PICKUP_DELAY_SECS: f32 = 0.40;
+pub const DROP_MAGNET_RADIUS: f32 = 2.25;
+pub const DROP_COLLECT_RADIUS: f32 = 0.90;
 
 #[derive(Clone, Debug, Default)]
 pub struct InputState {
@@ -55,6 +61,9 @@ pub struct PlayerCamera {
     pub target_yaw: f32,
     pub target_pitch: f32,
     pub on_ground: bool,
+    pub crouching: bool,
+    pub current_height: f32,
+    pub current_eye_height: f32,
     pub fov_deg: f32,
     pub sensitivity: f32,
 }
@@ -69,6 +78,9 @@ impl Default for PlayerCamera {
             target_yaw: 0.0,
             target_pitch: -0.15,
             on_ground: false,
+            crouching: false,
+            current_height: PLAYER_HEIGHT,
+            current_eye_height: PLAYER_EYE_HEIGHT,
             fov_deg: 72.0,
             sensitivity: 0.0022,
         }
@@ -77,7 +89,7 @@ impl Default for PlayerCamera {
 
 impl PlayerCamera {
     pub fn eye_pos(&self) -> Vec3 {
-        self.position + Vec3::new(0.0, PLAYER_EYE_HEIGHT, 0.0)
+        self.position + Vec3::new(0.0, self.current_eye_height, 0.0)
     }
 
     pub fn forward_dir(&self) -> Vec3 {
@@ -255,12 +267,35 @@ impl FrameBudgetMonitor {
     }
 }
 
+/// Physical dropped block/item resting in the world until the player walks near to pick it up.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DroppedItem {
+    pub id: u64,
+    pub item_id: String,
+    pub voxel: VoxelId,
+    pub count: u32,
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub age_secs: f32,
+    pub pickup_delay_secs: f32,
+}
+
 /// Events produced by `WorldSimulation::step()` for the Leptos gameplay loop to act on.
 #[derive(Clone, Debug)]
 pub enum SimEvent {
     BlockBroken(TargetBlock),
-    CrackStageAdvanced { pos: [i32; 3], stage: u8 },
-    CozyRespawned { at: [f32; 3] },
+    ItemPickedUp {
+        item_id: String,
+        voxel: VoxelId,
+        count: u32,
+    },
+    CrackStageAdvanced {
+        pos: [i32; 3],
+        stage: u8,
+    },
+    CozyRespawned {
+        at: [f32; 3],
+    },
     RegionEntered(String),
 }
 
@@ -279,6 +314,8 @@ pub struct WorldSimulation {
     pub spawn_point: [f32; 3],
     pub current_region_id: String,
     pub particles: Vec<Particle>,
+    pub dropped_items: Vec<DroppedItem>,
+    next_drop_id: u64,
     pub elapsed_secs: f32,
     pub budget: FrameBudgetMonitor,
     rng: ChaCha20Rng,
@@ -323,6 +360,8 @@ impl WorldSimulation {
                 .map(|r| r.id.clone())
                 .unwrap_or_else(|| "r1".to_string()),
             particles: Vec::with_capacity(256),
+            dropped_items: Vec::with_capacity(32),
+            next_drop_id: 1,
             elapsed_secs: 0.0,
             budget: FrameBudgetMonitor::default(),
             rng: ChaCha20Rng::seed_from_u64(u64::from(seed_u32)),
@@ -369,6 +408,28 @@ impl WorldSimulation {
         self.player.yaw += (self.player.target_yaw - self.player.yaw) * damp;
         self.player.pitch += (self.player.target_pitch - self.player.pitch) * damp;
 
+        // 1b. Crouch height & camera eye-height transition (with ceiling headroom check)
+        let wants_crouch = self.input.sneak;
+        let can_stand = !self.aabb_collides_with_height(self.player.position, PLAYER_HEIGHT);
+        self.player.crouching = wants_crouch || (self.player.crouching && !can_stand);
+        self.player.current_height = if self.player.crouching {
+            PLAYER_CROUCH_HEIGHT
+        } else {
+            PLAYER_HEIGHT
+        };
+        let target_eye_h = if self.player.crouching {
+            PLAYER_CROUCH_EYE_HEIGHT
+        } else {
+            PLAYER_EYE_HEIGHT
+        };
+        let eye_damp = if self.reduced_motion {
+            1.0
+        } else {
+            1.0 - (-18.0 * dt).exp()
+        };
+        self.player.current_eye_height +=
+            (target_eye_h - self.player.current_eye_height) * eye_damp;
+
         // 2. Horizontal movement (WASD + Sprint + Sneak)
         let fwd = Vec3::new(self.player.yaw.sin(), 0.0, -self.player.yaw.cos()).normalize_or_zero();
         let right = self.player.right_dir();
@@ -388,7 +449,7 @@ impl WorldSimulation {
         if wish.length_squared() > 0.0 {
             wish = wish.normalize();
         }
-        let speed = if self.input.sneak {
+        let speed = if self.player.crouching {
             2.4
         } else if self.input.sprint {
             7.2
@@ -470,8 +531,8 @@ impl WorldSimulation {
                                 .set_voxel(tgt.pos[0], tgt.pos[1], tgt.pos[2], VoxelId::Air);
                             if !self.reduced_motion {
                                 self.spawn_break_particles(tgt.pos, tgt.voxel, 14);
-                                self.spawn_item_pickup(tgt.pos, tgt.voxel);
                             }
+                            self.spawn_dropped_item(tgt.pos, tgt.voxel);
                             events.push(SimEvent::BlockBroken(tgt));
                         }
                     }
@@ -483,8 +544,9 @@ impl WorldSimulation {
             self.break_state.cancel();
         }
 
-        // 9. Step pooled particles & pickups
+        // 9. Step pooled particles & physical world item drops
         self.step_particles(dt);
+        self.step_dropped_items(dt, &mut events);
 
         events
     }
@@ -537,6 +599,7 @@ impl WorldSimulation {
                             if !self.reduced_motion {
                                 self.spawn_break_particles(tgt.pos, tgt.voxel, 12);
                             }
+                            self.spawn_dropped_item(tgt.pos, tgt.voxel);
                             events.push(SimEvent::BlockBroken(tgt));
                         }
                     }
@@ -559,7 +622,7 @@ impl WorldSimulation {
         let p_min_x = p.x - PLAYER_HALF_WIDTH - eps;
         let p_max_x = p.x + PLAYER_HALF_WIDTH + eps;
         let p_min_y = p.y;
-        let p_max_y = p.y + PLAYER_HEIGHT;
+        let p_max_y = p.y + self.player.current_height;
         let p_min_z = p.z - PLAYER_HALF_WIDTH - eps;
         let p_max_z = p.z + PLAYER_HALF_WIDTH + eps;
 
@@ -664,6 +727,169 @@ impl WorldSimulation {
         }
     }
 
+    /// Spawns a physical dropped block item in the world at the broken voxel coordinate.
+    /// The item bounces onto the ground and waits briefly before it can be picked up by the player.
+    pub fn spawn_dropped_item(&mut self, pos: [i32; 3], voxel: VoxelId) -> Option<u64> {
+        let item_id = voxel.drop_item_id()?;
+        let world_pos = Vec3::new(
+            pos[0] as f32 + 0.5,
+            pos[1] as f32 + 0.35,
+            pos[2] as f32 + 0.5,
+        );
+        let rx = ((self.rng.next_u32() as f32) / (u32::MAX as f32)) - 0.5;
+        let rz = ((self.rng.next_u32() as f32) / (u32::MAX as f32)) - 0.5;
+        let vel = Vec3::new(rx * 2.2, 3.2, rz * 2.2);
+        Some(self.spawn_dropped_item_at(
+            item_id.to_string(),
+            voxel,
+            1,
+            world_pos,
+            vel,
+            DROP_PICKUP_DELAY_SECS,
+        ))
+    }
+
+    /// Spawns a physical dropped item at an explicit world position and velocity (used for mining drops,
+    /// player-dropped items from the inventory, or overflow re-drops when inventory is full).
+    pub fn spawn_dropped_item_at(
+        &mut self,
+        item_id: String,
+        voxel: VoxelId,
+        count: u32,
+        pos: Vec3,
+        vel: Vec3,
+        pickup_delay_secs: f32,
+    ) -> u64 {
+        let count = count.max(1);
+        if self.dropped_items.len() >= MAX_DROPPED_ITEMS {
+            // Merge into oldest matching item or evict oldest so pool memory stays strictly bounded
+            if let Some(existing) = self
+                .dropped_items
+                .iter_mut()
+                .find(|d| d.item_id == item_id && d.count < 64)
+            {
+                existing.count = (existing.count + count).min(64);
+                return existing.id;
+            }
+            self.dropped_items.remove(0);
+        }
+        let id = self.next_drop_id;
+        self.next_drop_id = self.next_drop_id.wrapping_add(1).max(1);
+        self.dropped_items.push(DroppedItem {
+            id,
+            item_id,
+            voxel,
+            count,
+            pos,
+            vel,
+            age_secs: 0.0,
+            pickup_delay_secs: pickup_delay_secs.max(0.0),
+        });
+        id
+    }
+
+    fn step_dropped_items(&mut self, dt: f32, events: &mut Vec<SimEvent>) {
+        if self.dropped_items.is_empty() {
+            return;
+        }
+        let player_center =
+            self.player.position + Vec3::new(0.0, self.player.current_height * 0.5, 0.0);
+        let max_x = (self.world.size_x as f32) - 1.2;
+        let max_z = (self.world.size_z as f32) - 1.2;
+
+        // 1. Physics, ground collision, magnetism & pickup check
+        let mut remaining = Vec::with_capacity(self.dropped_items.len());
+        let items = std::mem::take(&mut self.dropped_items);
+        for mut item in items {
+            item.age_secs += dt;
+
+            // Gravity & horizontal drag
+            item.vel.y = (item.vel.y - 18.0 * dt).max(-20.0);
+
+            let next_x = (item.pos.x + item.vel.x * dt).clamp(1.2, max_x);
+            let cur_by = item.pos.y.floor() as i32;
+            let cur_bz = item.pos.z.floor() as i32;
+            if !self
+                .world
+                .get_voxel(next_x.floor() as i32, cur_by, cur_bz)
+                .is_solid()
+            {
+                item.pos.x = next_x;
+            } else {
+                item.vel.x *= -0.25;
+            }
+
+            let next_z = (item.pos.z + item.vel.z * dt).clamp(1.2, max_z);
+            let cur_bx = item.pos.x.floor() as i32;
+            if !self
+                .world
+                .get_voxel(cur_bx, cur_by, next_z.floor() as i32)
+                .is_solid()
+            {
+                item.pos.z = next_z;
+            } else {
+                item.vel.z *= -0.25;
+            }
+
+            let next_y = item.pos.y + item.vel.y * dt;
+            let foot_by = (next_y - 0.02).floor() as i32;
+            let bx = item.pos.x.floor() as i32;
+            let bz = item.pos.z.floor() as i32;
+            if item.vel.y <= 0.0 && self.world.get_voxel(bx, foot_by, bz).is_solid() {
+                item.pos.y = (foot_by + 1) as f32;
+                item.vel.y = 0.0;
+                // Ground friction slows horizontal slide quickly
+                let drag = (-10.0 * dt).exp();
+                item.vel.x *= drag;
+                item.vel.z *= drag;
+            } else {
+                item.pos.y = next_y;
+            }
+
+            // Despawn if fallen into void below world
+            if item.pos.y < 0.5 {
+                continue;
+            }
+
+            // Magnetize & collect once pickup delay has elapsed
+            if item.age_secs >= item.pickup_delay_secs {
+                let to_player = player_center - item.pos;
+                let dist = to_player.length();
+                if dist <= DROP_COLLECT_RADIUS {
+                    events.push(SimEvent::ItemPickedUp {
+                        item_id: item.item_id,
+                        voxel: item.voxel,
+                        count: item.count,
+                    });
+                    continue;
+                }
+                if dist <= DROP_MAGNET_RADIUS && dist > 1e-4 {
+                    let pull_dir = to_player / dist;
+                    let pull_speed = 6.5 + (DROP_MAGNET_RADIUS - dist) * 3.0;
+                    item.pos += pull_dir * (pull_speed * dt).min(dist);
+                    item.vel = Vec3::ZERO;
+                }
+            }
+
+            remaining.push(item);
+        }
+
+        // 2. Merge nearby resting drops of the same item type (up to stack size 64)
+        let mut merged: Vec<DroppedItem> = Vec::with_capacity(remaining.len());
+        for item in remaining {
+            if let Some(target) = merged.iter_mut().find(|m| {
+                m.item_id == item.item_id
+                    && m.count + item.count <= 64
+                    && m.pos.distance_squared(item.pos) <= 0.72
+            }) {
+                target.count += item.count;
+            } else {
+                merged.push(item);
+            }
+        }
+        self.dropped_items = merged;
+    }
+
     pub fn spawn_item_pickup(&mut self, pos: [i32; 3], voxel: VoxelId) {
         if self.particles.len() >= 320 {
             return;
@@ -742,7 +968,7 @@ impl WorldSimulation {
         // X axis
         let next_x = (pos.x + vel.x * dt).clamp(1.5, (self.world.size_x as f32) - 1.5);
         if !self.aabb_collides(Vec3::new(next_x, pos.y, pos.z))
-            && (!self.input.sneak
+            && (!self.player.crouching
                 || !self.player.on_ground
                 || self.has_support_below(next_x, pos.y, pos.z))
         {
@@ -752,7 +978,7 @@ impl WorldSimulation {
         // Z axis
         let next_z = (pos.z + vel.z * dt).clamp(1.5, (self.world.size_z as f32) - 1.5);
         if !self.aabb_collides(Vec3::new(pos.x, pos.y, next_z))
-            && (!self.input.sneak
+            && (!self.player.crouching
                 || !self.player.on_ground
                 || self.has_support_below(pos.x, pos.y, next_z))
         {
@@ -783,10 +1009,14 @@ impl WorldSimulation {
     }
 
     fn aabb_collides(&self, pos: Vec3) -> bool {
+        self.aabb_collides_with_height(pos, self.player.current_height)
+    }
+
+    fn aabb_collides_with_height(&self, pos: Vec3, height: f32) -> bool {
         let min_x = (pos.x - PLAYER_HALF_WIDTH).floor() as i32;
         let max_x = (pos.x + PLAYER_HALF_WIDTH).floor() as i32;
         let min_y = pos.y.floor() as i32;
-        let max_y = (pos.y + PLAYER_HEIGHT - 0.05).floor() as i32;
+        let max_y = (pos.y + height - 0.05).floor() as i32;
         let min_z = (pos.z - PLAYER_HALF_WIDTH).floor() as i32;
         let max_z = (pos.z + PLAYER_HALF_WIDTH).floor() as i32;
 
@@ -892,4 +1122,173 @@ pub fn raycast_voxel(
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::DecodedChunk;
+    use emc_core::schemas::{
+        CoverageReportDto, RegionManifest, RuneDoorGate, SpawnPoint, ValidationSummary,
+        WorldManifest,
+    };
+    use emc_core::world_math::WorldDimensions;
+
+    fn test_sim_with_flat_floor(floor_y: usize) -> WorldSimulation {
+        let manifest = WorldManifest {
+            world_id: "w_sim".to_string(),
+            document_id: "d_sim".to_string(),
+            seed: "9f27c0de".to_string(),
+            seed_display: None,
+            decoration_nonce: 0,
+            pipeline_version: "1.0.0".to_string(),
+            mini_world: false,
+            mini_world_notice: None,
+            size: WorldDimensions {
+                x: 32,
+                z: 32,
+                y: 64,
+            },
+            theme: "classic_overworld".to_string(),
+            spawn: SpawnPoint {
+                x: 8,
+                y: (floor_y + 1) as i32,
+                z: 8,
+                structure: "library_hub".to_string(),
+                document_title: None,
+            },
+            coverage: CoverageReportDto {
+                pages_total: Some(1),
+                sections_total: 1,
+                covered: 1,
+                exclusions: vec![],
+                banner_text: None,
+            },
+            regions: vec![RegionManifest {
+                id: "r1".to_string(),
+                name: "R1".to_string(),
+                signpost_line: None,
+                chapter_ref: "ch_1".to_string(),
+                biome: "meadow_hills".to_string(),
+                polygon: vec![[0, 0], [31, 0], [31, 31], [0, 31]],
+                gate: RuneDoorGate {
+                    gate_type: "rune_door".to_string(),
+                    requires_learned_pct: 0,
+                    at: [20, 20],
+                },
+                landmarks: vec![],
+                beacon_plaza: [8, 8],
+                streamed_ready: true,
+            }],
+            placements: vec![],
+            validation: ValidationSummary {
+                min_size_ok: true,
+                all_kus_placed: true,
+                all_reachable: true,
+            },
+        };
+        let mut sim = WorldSimulation::from_manifest(&manifest);
+        for cz in 0..2 {
+            for cx in 0..2 {
+                let mut ch = DecodedChunk::new_empty(cx, cz);
+                for lx in 0..16 {
+                    for lz in 0..16 {
+                        for y in 0..=floor_y {
+                            ch.set(lx, y, lz, VoxelId::StoneBlock);
+                        }
+                    }
+                }
+                sim.world.chunks.insert((cx, cz), ch);
+            }
+        }
+        sim.player.position = Vec3::new(8.5, (floor_y + 1) as f32, 8.5);
+        sim.player.on_ground = true;
+        sim
+    }
+
+    #[test]
+    fn test_crouching_lowers_height_camera_and_keeps_slower_movement() {
+        let mut sim = test_sim_with_flat_floor(10);
+        let standing_eye_y = sim.player.eye_pos().y;
+        assert!((sim.player.current_height - PLAYER_HEIGHT).abs() < 1e-4);
+
+        // Crouch and step several frames so camera lowers smoothly
+        sim.input.sneak = true;
+        sim.input.forward = true;
+        for _ in 0..20 {
+            sim.step(0.03);
+        }
+        assert!(sim.player.crouching);
+        assert!((sim.player.current_height - PLAYER_CROUCH_HEIGHT).abs() < 1e-4);
+        assert!(
+            sim.player.eye_pos().y < standing_eye_y - 0.25,
+            "Camera eye height should visibly lower while crouching"
+        );
+        assert!(
+            (sim.player.velocity.length() - 2.4).abs() < 0.05,
+            "Slower crouch movement speed (2.4) must be preserved"
+        );
+
+        // Standing back up in open air restores height & eye view
+        sim.input.sneak = false;
+        sim.input.forward = false;
+        for _ in 0..25 {
+            sim.step(0.03);
+        }
+        assert!(!sim.player.crouching);
+        assert!((sim.player.current_height - PLAYER_HEIGHT).abs() < 1e-4);
+        assert!((sim.player.current_eye_height - PLAYER_EYE_HEIGHT).abs() < 0.02);
+    }
+
+    #[test]
+    fn test_mining_block_spawns_world_drop_and_pickup_collects_it() {
+        let mut sim = test_sim_with_flat_floor(10);
+        // Place an Oak Log 2 blocks in front of the player at eye level
+        let block_pos = [8, 12, 6];
+        sim.world
+            .set_voxel(block_pos[0], block_pos[1], block_pos[2], VoxelId::OakLog);
+        sim.player.set_yaw_pitch(0.0, 0.0); // looks along -Z toward (8, 12, 6)
+        sim.input.attack_held = true;
+
+        let mut broke = false;
+        for _ in 0..60 {
+            let evs = sim.step(0.03);
+            if evs
+                .iter()
+                .any(|e| matches!(e, SimEvent::BlockBroken(t) if t.pos == block_pos))
+            {
+                broke = true;
+                break;
+            }
+        }
+        assert!(broke, "Holding attack must break the targeted Oak Log");
+        assert_eq!(sim.world.get_voxel(8, 12, 6), VoxelId::Air);
+        assert_eq!(
+            sim.dropped_items.len(),
+            1,
+            "Breaking a block must spawn a physical drop into the world"
+        );
+        assert_eq!(sim.dropped_items[0].item_id, "oak_log");
+
+        // Stop attacking and walk toward the dropped item to pick it up
+        sim.input.attack_held = false;
+        sim.input.forward = true;
+        let mut picked_up = None;
+        for _ in 0..80 {
+            let evs = sim.step(0.03);
+            for ev in evs {
+                if let SimEvent::ItemPickedUp { item_id, count, .. } = ev {
+                    picked_up = Some((item_id, count));
+                }
+            }
+            if picked_up.is_some() {
+                break;
+            }
+        }
+        assert_eq!(picked_up, Some(("oak_log".to_string(), 1)));
+        assert!(
+            sim.dropped_items.is_empty(),
+            "Picked-up item must be removed from the world"
+        );
+    }
 }

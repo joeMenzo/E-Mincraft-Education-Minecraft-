@@ -153,6 +153,16 @@ impl VoxelId {
         }
     }
 
+    /// Canonical item ID dropped into the world when this block is mined/broken.
+    /// Returns `None` for air or unbreakable blocks.
+    pub const fn drop_item_id(self) -> Option<&'static str> {
+        match self {
+            Self::Air | Self::BorderBedrock | Self::GuardianShrine | Self::RuneDoor => None,
+            Self::ChapterStone => Some("cobblestone"),
+            other => Some(other.wire_name()),
+        }
+    }
+
     pub const fn to_block_kind(self) -> Option<BlockKind> {
         Some(match self {
             Self::Air => return None,

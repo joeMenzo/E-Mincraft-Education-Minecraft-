@@ -5,11 +5,11 @@
 //! - Exact `FR-402` break-reveal FSM, `§13 Row 16` popup pause & key teardown, `FR-406` placement
 //! - Accessible keyboard/2D station & ore interaction bar + all HUD/modal overlays!
 
-#[cfg(target_arch = "wasm32")]
-use crate::gameplay::KeyAction;
 use crate::gameplay::{
-    evaluate_block_break_reveal, on_popup_close, on_popup_open, BreakRevealAction,
+    evaluate_block_break_reveal, lookup_item, on_popup_close, on_popup_open, BreakRevealAction,
 };
+#[cfg(target_arch = "wasm32")]
+use crate::gameplay::{item_display_name, KeyAction};
 use crate::net::ManifestFetchResult;
 #[cfg(target_arch = "wasm32")]
 use crate::state::SyncStatus;
@@ -20,6 +20,7 @@ use crate::ui::advancements::AdvancementTreeModal;
 use crate::ui::codex::CodexModal;
 use crate::ui::guardian::GuardianModal;
 use crate::ui::hud::WorldHud;
+use crate::ui::inventory::InventoryModal;
 use crate::ui::popup::KnowledgePopupModal;
 use crate::ui::primitives::{McButton, McButtonVariant, McSign};
 use crate::ui::settings::PauseSettingsModal;
@@ -570,11 +571,15 @@ pub fn WorldPage() -> impl IntoView {
                                 || sim.input.backward
                                 || sim.input.left
                                 || sim.input.right);
+                        let is_crouching = !sim.paused && sim.player.crouching;
                         if session.hand_swinging.get_untracked() != is_swinging {
                             session.hand_swinging.set(is_swinging);
                         }
                         if session.hand_moving.get_untracked() != is_moving {
                             session.hand_moving.set(is_moving);
+                        }
+                        if session.is_crouching.get_untracked() != is_crouching {
+                            session.is_crouching.set(is_crouching);
                         }
 
                         if let Some(tgt) = &sim.target {
@@ -625,6 +630,43 @@ pub fn WorldPage() -> impl IntoView {
                     match ev {
                         SimEvent::BlockBroken(tgt) => {
                             handle_block_broken(tgt, session, auth, sim_sv, renderer_sv);
+                        }
+                        SimEvent::ItemPickedUp {
+                            item_id,
+                            voxel,
+                            count,
+                        } => {
+                            let mut leftover = count;
+                            session.inventory.update(|inv| {
+                                leftover = inv.add_item(&item_id, count);
+                            });
+                            let added = count.saturating_sub(leftover);
+                            if added > 0 {
+                                session.sync_hotbar_from_inventory();
+                                session.play_cue(&SoundCue::ItemPickup);
+                                session.push_caption(format!(
+                                    "+{added} {}",
+                                    item_display_name(&item_id)
+                                ));
+                            }
+                            if leftover > 0 {
+                                sim_sv.update_value(|sim_opt| {
+                                    if let Some(sim) = sim_opt.as_mut() {
+                                        let fwd = sim.player.forward_dir();
+                                        let drop_pos = sim.player.position
+                                            + glam::Vec3::new(fwd.x * 1.4, 0.8, fwd.z * 1.4);
+                                        sim.spawn_dropped_item_at(
+                                            item_id,
+                                            voxel,
+                                            leftover,
+                                            drop_pos,
+                                            glam::Vec3::new(fwd.x * 1.5, 2.0, fwd.z * 1.5),
+                                            1.0,
+                                        );
+                                    }
+                                });
+                                session.push_caption("Inventory full!".to_string());
+                            }
                         }
                         SimEvent::CrackStageAdvanced { stage, .. } => {
                             if stage % 3 == 1 {
@@ -700,6 +742,9 @@ pub fn WorldPage() -> impl IntoView {
 
                     if code == "Escape" {
                         ke.prevent_default();
+                        if ke.repeat() {
+                            return;
+                        }
                         if session.sign_error.get_untracked().is_some() {
                             session.sign_error.set(None);
                         } else if session.active_popup.get_untracked().is_some() {
@@ -709,6 +754,8 @@ pub fn WorldPage() -> impl IntoView {
                                 session.play_cue(&SoundCue::QuizWrong);
                                 session.active_popup_tab.set(PopupTab::Quiz);
                             }
+                        } else if session.inventory_open.get_untracked() {
+                            session.inventory_open.set(false);
                         } else if session.codex_open.get_untracked() {
                             session.codex_open.set(false);
                         } else if session.adv_tree_open.get_untracked() {
@@ -729,9 +776,30 @@ pub fn WorldPage() -> impl IntoView {
                     let km = session.settings.get_untracked().keymap;
                     let action = km.action_for_code(&code);
 
+                    // Toggle Inventory closed with E (or remapped key) without interfering with other modals
+                    if action == Some(KeyAction::Inventory)
+                        && session.inventory_open.get_untracked()
+                    {
+                        ke.prevent_default();
+                        if !ke.repeat() {
+                            session.inventory_open.set(false);
+                        }
+                        return;
+                    }
+                    // Toggle Codex closed with its bound key (default C)
+                    if action == Some(KeyAction::Codex) && session.codex_open.get_untracked() {
+                        ke.prevent_default();
+                        if !ke.repeat() {
+                            session.codex_open.set(false);
+                        }
+                        return;
+                    }
+
                     if action == Some(KeyAction::Mute) && !session.any_modal_open() {
                         ke.prevent_default();
-                        session.toggle_mute();
+                        if !ke.repeat() {
+                            session.toggle_mute();
+                        }
                         return;
                     }
 
@@ -745,31 +813,37 @@ pub fn WorldPage() -> impl IntoView {
                     {
                         if (1..=9).contains(&digit) {
                             session.active_hotbar_slot.set(digit - 1);
-                            if digit == 7 {
-                                session.codex_open.set(true);
-                            } else if digit == 8 {
-                                session.map_open.set(true);
-                            } else if digit == 9 {
-                                session.adv_tree_open.set(true);
-                            }
                             return;
                         }
                     }
 
                     match action {
+                        Some(KeyAction::Inventory) => {
+                            ke.prevent_default();
+                            if !ke.repeat() {
+                                session.inventory_open.set(true);
+                            }
+                            return;
+                        }
                         Some(KeyAction::Codex) => {
                             ke.prevent_default();
-                            session.codex_open.set(true);
+                            if !ke.repeat() {
+                                session.codex_open.set(true);
+                            }
                             return;
                         }
                         Some(KeyAction::WorldMap) => {
                             ke.prevent_default();
-                            session.map_open.set(true);
+                            if !ke.repeat() {
+                                session.map_open.set(true);
+                            }
                             return;
                         }
                         Some(KeyAction::Advancements) => {
                             ke.prevent_default();
-                            session.adv_tree_open.set(true);
+                            if !ke.repeat() {
+                                session.adv_tree_open.set(true);
+                            }
                             return;
                         }
                         Some(KeyAction::QuickQuiz) => {
@@ -809,6 +883,7 @@ pub fn WorldPage() -> impl IntoView {
                                 Some(KeyAction::Jump) => sim.input.jump = true,
                                 Some(KeyAction::Sneak) => sim.input.sneak = true,
                                 Some(KeyAction::Sprint) => sim.input.sprint = true,
+                                None if code == "ShiftRight" => sim.input.sneak = true,
                                 _ => {}
                             }
                             match code.as_str() {
@@ -843,6 +918,7 @@ pub fn WorldPage() -> impl IntoView {
                                 Some(KeyAction::Jump) => sim.input.jump = false,
                                 Some(KeyAction::Sneak) => sim.input.sneak = false,
                                 Some(KeyAction::Sprint) => sim.input.sprint = false,
+                                None if code == "ShiftRight" => sim.input.sneak = false,
                                 _ => {}
                             }
                             match code.as_str() {
@@ -1325,7 +1401,7 @@ pub fn WorldPage() -> impl IntoView {
                                         "PC / DESKTOP"
                                     </span>
                                     <span style="font-size:13px;color:var(--text-muted);white-space:normal;text-align:center;">
-                                        "WASD + Mouse Look · Left-click Mine · Right-click Place"
+                                        "WASD + Shift Crouch · E Inventory · Left-click Mine · Right-click Place"
                                     </span>
                                     {(!likely_mobile).then(|| view! {
                                         <span class="mc-chip mc-chip--xp" style="margin-top:4px;font-size:11px;">
@@ -1415,13 +1491,6 @@ pub fn WorldPage() -> impl IntoView {
                 minimap_ref=minimap_ref
                 on_select_hotbar=Callback::new(move |idx: usize| {
                     session.active_hotbar_slot.set(idx);
-                    if idx == 6 {
-                        session.codex_open.set(true);
-                    } else if idx == 7 {
-                        session.map_open.set(true);
-                    } else if idx == 8 {
-                        session.adv_tree_open.set(true);
-                    }
                 })
             />
 
@@ -1600,6 +1669,24 @@ pub fn WorldPage() -> impl IntoView {
                                         handle_interact_or_place(session, auth, sim_sv, renderer_sv);
                                     }
                                 >"✋ USE"</button>
+                                <button
+                                    type="button"
+                                    class=move || if session.is_crouching.get() {
+                                        "mc-btn mc-btn--amethyst mc-touch-action-sub"
+                                    } else {
+                                        "mc-btn mc-touch-action-sub"
+                                    }
+                                    data-testid="touch-crouch-btn"
+                                    aria-label="Toggle Crouch"
+                                    on:pointerdown=move |ev: web_sys::PointerEvent| {
+                                        ev.prevent_default();
+                                        sim_sv.update_value(|o| {
+                                            if let Some(s) = o.as_mut() {
+                                                s.input.sneak = !s.input.sneak;
+                                            }
+                                        });
+                                    }
+                                >"⬇ CROUCH"</button>
                             </div>
                         </div>
                     </div>
@@ -1624,6 +1711,23 @@ pub fn WorldPage() -> impl IntoView {
                 })
             />
             <AdvancementTreeModal />
+            <InventoryModal
+                on_drop_item=Callback::new(move |(item_id, count): (String, u32)| {
+                    let drop_voxel = lookup_item(&item_id)
+                        .map(|d| d.drop_voxel)
+                        .unwrap_or(VoxelId::StoneBlock);
+                    sim_sv.update_value(|sim_opt| {
+                        if let Some(sim) = sim_opt.as_mut() {
+                            let fwd = sim.player.forward_dir();
+                            let flat_fwd = glam::Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
+                            let drop_pos = sim.player.position
+                                + glam::Vec3::new(flat_fwd.x * 1.4, 1.0, flat_fwd.z * 1.4);
+                            let vel = glam::Vec3::new(flat_fwd.x * 2.4, 2.2, flat_fwd.z * 2.4);
+                            sim.spawn_dropped_item_at(item_id, drop_voxel, count, drop_pos, vel, 1.4);
+                        }
+                    });
+                })
+            />
             <CodexModal />
             <WorldMapModal />
             <CoverageBoardModal />
@@ -1913,9 +2017,19 @@ fn handle_block_broken(
         } => {
             sim_sv.update_value(|sim_opt| {
                 if let Some(sim) = sim_opt.as_mut() {
-                    sim.world
-                        .set_voxel(target.pos[0], target.pos[1], target.pos[2], VoxelId::Air);
-                    sim.spawn_item_pickup(target.pos, target.voxel);
+                    let already_broken =
+                        sim.world
+                            .get_voxel(target.pos[0], target.pos[1], target.pos[2])
+                            == VoxelId::Air;
+                    if !already_broken {
+                        sim.world.set_voxel(
+                            target.pos[0],
+                            target.pos[1],
+                            target.pos[2],
+                            VoxelId::Air,
+                        );
+                        sim.spawn_dropped_item(target.pos, target.voxel);
+                    }
                     renderer_sv.update_value(|r_opt| {
                         if let Some(rend) = r_opt.as_mut() {
                             rend.apply_block_delta(sim, target.pos, VoxelId::Air);
@@ -1957,9 +2071,19 @@ fn handle_block_broken(
         } => {
             sim_sv.update_value(|sim_opt| {
                 if let Some(sim) = sim_opt.as_mut() {
-                    sim.world
-                        .set_voxel(target.pos[0], target.pos[1], target.pos[2], VoxelId::Air);
-                    sim.spawn_item_pickup(target.pos, target.voxel);
+                    let already_broken =
+                        sim.world
+                            .get_voxel(target.pos[0], target.pos[1], target.pos[2])
+                            == VoxelId::Air;
+                    if !already_broken {
+                        sim.world.set_voxel(
+                            target.pos[0],
+                            target.pos[1],
+                            target.pos[2],
+                            VoxelId::Air,
+                        );
+                        sim.spawn_dropped_item(target.pos, target.voxel);
+                    }
                     renderer_sv.update_value(|r_opt| {
                         if let Some(rend) = r_opt.as_mut() {
                             rend.apply_block_delta(sim, target.pos, VoxelId::Air);
@@ -1992,9 +2116,19 @@ fn handle_block_broken(
             // Physically break the block & update the 3D mesh
             sim_sv.update_value(|sim_opt| {
                 if let Some(sim) = sim_opt.as_mut() {
-                    sim.world
-                        .set_voxel(target.pos[0], target.pos[1], target.pos[2], VoxelId::Air);
-                    sim.spawn_item_pickup(target.pos, target.voxel);
+                    let already_broken =
+                        sim.world
+                            .get_voxel(target.pos[0], target.pos[1], target.pos[2])
+                            == VoxelId::Air;
+                    if !already_broken {
+                        sim.world.set_voxel(
+                            target.pos[0],
+                            target.pos[1],
+                            target.pos[2],
+                            VoxelId::Air,
+                        );
+                        sim.spawn_dropped_item(target.pos, target.voxel);
+                    }
                     renderer_sv.update_value(|r_opt| {
                         if let Some(rend) = r_opt.as_mut() {
                             rend.apply_block_delta(sim, target.pos, VoxelId::Air);
@@ -2029,9 +2163,19 @@ fn handle_block_broken(
             // Already broke this block type before -> mine freely with ZERO quiz popup!
             sim_sv.update_value(|sim_opt| {
                 if let Some(sim) = sim_opt.as_mut() {
-                    sim.world
-                        .set_voxel(target.pos[0], target.pos[1], target.pos[2], VoxelId::Air);
-                    sim.spawn_item_pickup(target.pos, target.voxel);
+                    let already_broken =
+                        sim.world
+                            .get_voxel(target.pos[0], target.pos[1], target.pos[2])
+                            == VoxelId::Air;
+                    if !already_broken {
+                        sim.world.set_voxel(
+                            target.pos[0],
+                            target.pos[1],
+                            target.pos[2],
+                            VoxelId::Air,
+                        );
+                        sim.spawn_dropped_item(target.pos, target.voxel);
+                    }
                     renderer_sv.update_value(|r_opt| {
                         if let Some(rend) = r_opt.as_mut() {
                             rend.apply_block_delta(sim, target.pos, VoxelId::Air);
@@ -2130,20 +2274,22 @@ fn handle_interact_or_place(
     }
 
     let slot = session.active_hotbar_slot.get_untracked();
-    let place_wire = match slot {
-        1 => Some("oak_planks"),
-        2 => Some("cobblestone"),
-        3 => Some("lantern"),
-        4 => Some("torch"),
-        5 => Some("beacon_of_recall"),
-        _ => None,
-    };
+    let place_wire = session
+        .inventory
+        .get_untracked()
+        .slot(slot)
+        .and_then(|st| lookup_item(&st.item_id))
+        .and_then(|def| def.placeable_wire);
     if let Some(wire) = place_wire {
         let place_pos = target.adjacent_place_pos;
         let mut placed_pos_yp = None;
         sim_sv.update_value(|sim_opt| {
             if let Some(sim) = sim_opt.as_mut() {
                 if let Ok(vox) = sim.try_place_block(place_pos, wire) {
+                    session.inventory.update(|inv| {
+                        inv.consume_from_slot(slot, 1);
+                    });
+                    session.sync_hotbar_from_inventory();
                     renderer_sv.update_value(|r_opt| {
                         if let Some(rend) = r_opt.as_mut() {
                             rend.apply_block_delta(sim, place_pos, vox);

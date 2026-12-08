@@ -514,6 +514,107 @@ html[data-motion="off"] .mc-glyph-bar {
   text-shadow: 1px 1px 0 #000000;
 }
 
+.mc-slot-count {
+  position: absolute;
+  right: 3px;
+  bottom: 1px;
+  font-family: var(--font-px);
+  font-size: 11px;
+  color: #FFFFFF;
+  text-shadow: 1px 1px 0 #000000, -1px -1px 0 #000000;
+  pointer-events: none;
+}
+
+/* ---------- Inventory & Crafting Modal ---------- */
+.mc-inv-layout {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.mc-inv-col,
+.mc-craft-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mc-inv-grid {
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px;
+  background: #A0A0A0;
+  box-shadow:
+    inset 2px 2px 0 #555555,
+    inset -2px -2px 0 #FFFFFF,
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-inv-slot {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  background: var(--hotbar-slot-bg);
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  box-shadow:
+    inset 2px 2px 0 var(--hotbar-slot-dark),
+    inset -2px -2px 0 var(--hotbar-slot-light),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-inv-slot:hover {
+  background: #9E9EAE;
+}
+
+.mc-inv-slot--active {
+  box-shadow:
+    inset 0 0 0 3px var(--gold),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-inv-slot--selected {
+  background: #B4C6F0;
+  box-shadow:
+    inset 0 0 0 3px var(--xp-green),
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-craft-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 54vh;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.mc-recipe-card {
+  padding: 10px;
+}
+
+.mc-recipe-card--ready {
+  box-shadow:
+    inset 0 0 0 2px var(--xp-green),
+    0 0 0 2px var(--bevel-outline);
+}
+
+@media (max-width: 860px) {
+  .mc-inv-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- Captions Pulse Bar (FR-1102, DoD-16) ---------- */
 .mc-captions-bar {
   position: fixed;

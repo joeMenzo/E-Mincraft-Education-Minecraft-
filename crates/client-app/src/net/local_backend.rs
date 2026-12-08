@@ -2519,17 +2519,7 @@ fn build_local_world(
         taught_block_types: BTreeMap::new(),
         ku_states: IndexMap::new(),
         placed_blocks: Vec::new(),
-        hotbar: vec![
-            Some("torch".to_string()),
-            Some("stone".to_string()),
-            Some("wood".to_string()),
-            Some("glass".to_string()),
-            None,
-            None,
-            None,
-            None,
-            None,
-        ],
+        hotbar: vec![None; 9],
         settings: serde_json::json!({}),
     };
 

@@ -15,6 +15,7 @@ pub enum KeyAction {
     Jump,
     Sneak,
     Sprint,
+    Inventory,
     Codex,
     WorldMap,
     Advancements,
@@ -24,7 +25,7 @@ pub enum KeyAction {
 }
 
 impl KeyAction {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::MoveForward,
         Self::MoveBack,
         Self::MoveLeft,
@@ -32,6 +33,7 @@ impl KeyAction {
         Self::Jump,
         Self::Sneak,
         Self::Sprint,
+        Self::Inventory,
         Self::Codex,
         Self::WorldMap,
         Self::Advancements,
@@ -47,9 +49,10 @@ impl KeyAction {
             Self::MoveLeft => "Move Left",
             Self::MoveRight => "Move Right",
             Self::Jump => "Jump",
-            Self::Sneak => "Sneak",
+            Self::Sneak => "Crouch / Sneak",
             Self::Sprint => "Sprint",
-            Self::Codex => "Codex (and Close Popup)",
+            Self::Inventory => "Inventory & Crafting",
+            Self::Codex => "Knowledge Codex",
             Self::WorldMap => "World Map / Atlas",
             Self::Advancements => "Advancements Tree",
             Self::QuickQuiz => "Quick Quiz on Learned Ore",
@@ -59,7 +62,11 @@ impl KeyAction {
     }
 }
 
-/// Default §20.6 remappable keymap (`M` = World Map/Atlas per PRD §20.6, never collides with Mute!).
+fn default_inventory_key() -> String {
+    "KeyE".to_string()
+}
+
+/// Default remappable keymap (`E` = Inventory & Crafting, `C` = Codex, `M` = World Map/Atlas).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeymapConfig {
     pub move_forward: String,
@@ -69,6 +76,8 @@ pub struct KeymapConfig {
     pub jump: String,
     pub sneak: String,
     pub sprint: String,
+    #[serde(default = "default_inventory_key")]
+    pub inventory: String,
     pub codex: String,
     pub world_map: String,
     pub advancements: String,
@@ -87,7 +96,8 @@ impl Default for KeymapConfig {
             jump: "Space".to_string(),
             sneak: "ShiftLeft".to_string(),
             sprint: "ControlLeft".to_string(),
-            codex: "KeyE".to_string(),
+            inventory: "KeyE".to_string(),
+            codex: "KeyC".to_string(),
             world_map: "KeyM".to_string(),
             advancements: "Tab".to_string(),
             quick_quiz: "KeyQ".to_string(),
@@ -98,6 +108,16 @@ impl Default for KeymapConfig {
 }
 
 impl KeymapConfig {
+    /// Migrates legacy saved keymaps where `codex` was bound to `KeyE` before `inventory` existed.
+    pub fn normalize_legacy(&mut self) {
+        if self.inventory.is_empty() {
+            self.inventory = "KeyE".to_string();
+        }
+        if self.codex == self.inventory {
+            self.codex = "KeyC".to_string();
+        }
+    }
+
     pub fn binding_for(&self, action: KeyAction) -> &str {
         match action {
             KeyAction::MoveForward => &self.move_forward,
@@ -107,6 +127,7 @@ impl KeymapConfig {
             KeyAction::Jump => &self.jump,
             KeyAction::Sneak => &self.sneak,
             KeyAction::Sprint => &self.sprint,
+            KeyAction::Inventory => &self.inventory,
             KeyAction::Codex => &self.codex,
             KeyAction::WorldMap => &self.world_map,
             KeyAction::Advancements => &self.advancements,
@@ -125,6 +146,7 @@ impl KeymapConfig {
             KeyAction::Jump => self.jump = code,
             KeyAction::Sneak => self.sneak = code,
             KeyAction::Sprint => self.sprint = code,
+            KeyAction::Inventory => self.inventory = code,
             KeyAction::Codex => self.codex = code,
             KeyAction::WorldMap => self.world_map = code,
             KeyAction::Advancements => self.advancements = code,
@@ -255,8 +277,34 @@ mod tests {
     #[test]
     fn test_keymap_default_m_is_world_map_not_mute() {
         let km = KeymapConfig::default();
+        assert_eq!(km.action_for_code("KeyE"), Some(KeyAction::Inventory));
+        assert_eq!(km.action_for_code("KeyC"), Some(KeyAction::Codex));
         assert_eq!(km.action_for_code("KeyM"), Some(KeyAction::WorldMap));
         assert_eq!(km.action_for_code("KeyQ"), Some(KeyAction::QuickQuiz));
         assert_ne!(km.world_map, km.mute);
+        assert_ne!(km.inventory, km.codex);
+    }
+
+    #[test]
+    fn test_keymap_legacy_migration_separates_inventory_and_codex() {
+        let legacy_json = r#"{
+            "move_forward": "KeyW",
+            "move_back": "KeyS",
+            "move_left": "KeyA",
+            "move_right": "KeyD",
+            "jump": "Space",
+            "sneak": "ShiftLeft",
+            "sprint": "ControlLeft",
+            "codex": "KeyE",
+            "world_map": "KeyM",
+            "advancements": "Tab",
+            "quick_quiz": "KeyQ",
+            "interact": "KeyF",
+            "mute": "KeyV"
+        }"#;
+        let mut km: KeymapConfig = serde_json::from_str(legacy_json).expect("legacy keymap parses");
+        km.normalize_legacy();
+        assert_eq!(km.binding_for(KeyAction::Inventory), "KeyE");
+        assert_eq!(km.binding_for(KeyAction::Codex), "KeyC");
     }
 }

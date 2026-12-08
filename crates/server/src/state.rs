@@ -236,17 +236,7 @@ impl AppState {
             taught_block_types: BTreeMap::new(),
             ku_states: IndexMap::new(),
             placed_blocks: Vec::new(),
-            hotbar: vec![
-                Some("wooden_pickaxe".to_string()),
-                None,
-                None,
-                None,
-                None,
-                None,
-                Some("codex_book".to_string()),
-                Some("compass".to_string()),
-                None,
-            ],
+            hotbar: vec![None; 9],
             settings: serde_json::json!({
                 "reduced_motion": false,
                 "colorblind_patterns": true,

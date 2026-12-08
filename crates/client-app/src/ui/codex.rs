@@ -1,4 +1,4 @@
-//! Codex Modal (`E` key, `FR-901`, `FR-503`).
+//! Codex Modal (`C` key, `FR-901`, `FR-503`).
 //! Inventory-style Silver book of all discovered KUs with search, state/region filters,
 //! chapter mastery % headers, mastery bars, and click-to-reopen restoring `last_active_tab`.
 

@@ -67,9 +67,6 @@ pub fn recompute_derived_progression(
     if new_tier > pstate.progress.tool_tier {
         pstate.progress.tool_tier = new_tier;
     }
-    if let Some(slot0) = pstate.progress.hotbar.first_mut() {
-        *slot0 = Some(pstate.progress.tool_tier.hotbar_item_id().to_string());
-    }
 
     // Check region gate unlocks (60% learned in region N unlocks region N+1, or Free Roam, FR-306)
     let mut any_region_100_pct = false;

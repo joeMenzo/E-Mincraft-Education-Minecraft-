@@ -386,8 +386,8 @@ async fn test_e2e_full_prd_section_17_golden_path_and_2d_fallback() {
         .expect("close adv tree");
     wait_until_absent(&client, "[data-testid='advancement-tree-modal']", 5).await;
 
-    // Step 9: Codex (DoD-12) via Hotbar slot 7
-    let codex_slot = wait_for_css(&client, "[title='Codex (E)']", 5).await;
+    // Step 9: Codex (DoD-12) via HUD Codex button
+    let codex_slot = wait_for_css(&client, "#hud-codex-btn", 5).await;
     codex_slot.click().await.expect("open codex");
     wait_for_css(&client, "[data-testid='codex-modal']", 5).await;
     client

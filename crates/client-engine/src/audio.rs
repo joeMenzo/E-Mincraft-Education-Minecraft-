@@ -30,6 +30,8 @@ pub enum SoundCue {
     RuneDoorDissolve,
     GuardianFireworks,
     CozyRespawn,
+    ItemPickup,
+    CraftSuccess,
 }
 
 impl SoundCue {
@@ -49,6 +51,8 @@ impl SoundCue {
             Self::RuneDoorDissolve => Some("[Region gate unlocked!]".to_string()),
             Self::GuardianFireworks => Some("[🎆 World Mastered!]".to_string()),
             Self::CozyRespawn => Some("[Returned safely to Beacon!]".to_string()),
+            Self::ItemPickup => Some("[Item picked up]".to_string()),
+            Self::CraftSuccess => Some("[Item crafted!]".to_string()),
         }
     }
 }
@@ -346,6 +350,27 @@ impl AudioEngine {
                 SoundCue::CozyRespawn => {
                     self.play_tone(523.25, 0.14, web_sys::OscillatorType::Sine, 0.12, 0.0);
                     self.play_tone(659.25, 0.20, web_sys::OscillatorType::Sine, 0.10, 0.09);
+                }
+                SoundCue::ItemPickup => {
+                    self.play_tone(
+                        660.0 * jitter,
+                        0.055,
+                        web_sys::OscillatorType::Sine,
+                        0.13,
+                        0.0,
+                    );
+                    self.play_tone(
+                        990.0 * jitter,
+                        0.075,
+                        web_sys::OscillatorType::Sine,
+                        0.12,
+                        0.04,
+                    );
+                }
+                SoundCue::CraftSuccess => {
+                    self.play_tone(523.25, 0.08, web_sys::OscillatorType::Triangle, 0.13, 0.0);
+                    self.play_tone(659.25, 0.08, web_sys::OscillatorType::Triangle, 0.13, 0.06);
+                    self.play_tone(783.99, 0.14, web_sys::OscillatorType::Triangle, 0.14, 0.12);
                 }
             }
         }

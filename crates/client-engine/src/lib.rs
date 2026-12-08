@@ -26,9 +26,10 @@ pub use mesher::{greedy_mesh_halo_slab, ChunkMeshData, VoxelVertex};
 pub use pixel_font::{measure_pixel_text_width, render_pixel_text_svg, TextAnchor};
 pub use renderer::{FallbackReason, GraphicsPreset, RenderBackendKind, WorldRenderer};
 pub use sim::{
-    break_duration_ms, pickaxe_speed_multiplier, raycast_voxel, BreakProgressState,
+    break_duration_ms, pickaxe_speed_multiplier, raycast_voxel, BreakProgressState, DroppedItem,
     FrameBudgetMonitor, Frustum, InputState, Particle, PlayerCamera, SimEvent, TargetBlock,
-    WorldSimulation,
+    WorldSimulation, PLAYER_CROUCH_EYE_HEIGHT, PLAYER_CROUCH_HEIGHT, PLAYER_EYE_HEIGHT,
+    PLAYER_HEIGHT,
 };
 pub use tokens::{CoreColors, ThemePalette, CORE_COLORS};
 pub use wgpu_3d::Wgpu3dRenderer;

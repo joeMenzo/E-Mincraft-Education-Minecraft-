@@ -36,6 +36,20 @@ struct ChunkOriginUniform {
     origin: [f32; 4],
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+struct DropVertex {
+    pos: [f32; 3],
+    uv: [f32; 2],
+    shade: f32,
+    tex_layer: u32,
+}
+
+#[cfg(target_arch = "wasm32")]
+const INITIAL_DROP_VERT_CAP: usize = 24 * 32;
+#[cfg(target_arch = "wasm32")]
+const INITIAL_DROP_IDX_CAP: usize = 36 * 32;
+
 struct GpuChunkSlot {
     opaque_vb: Option<wgpu::Buffer>,
     opaque_ib: Option<wgpu::Buffer>,
@@ -60,6 +74,11 @@ pub struct Wgpu3dRenderer {
     depth_view: wgpu::TextureView,
     pipeline_opaque: wgpu::RenderPipeline,
     pipeline_cutout: wgpu::RenderPipeline,
+    pipeline_drop: wgpu::RenderPipeline,
+    drop_vb: wgpu::Buffer,
+    drop_ib: wgpu::Buffer,
+    drop_vert_cap: usize,
+    drop_idx_cap: usize,
     uniform_buffer: wgpu::Buffer,
     uniform_bind_group: wgpu::BindGroup,
     atlas_bind_group: wgpu::BindGroup,
@@ -396,6 +415,87 @@ impl Wgpu3dRenderer {
         let pipeline_opaque = make_pipeline(None, Some(wgpu::Face::Back));
         let pipeline_cutout = make_pipeline(Some(wgpu::BlendState::ALPHA_BLENDING), None);
 
+        let drop_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("emc-drop-pl"),
+            bind_group_layouts: &[&uniform_bgl, &atlas_bgl],
+            push_constant_ranges: &[],
+        });
+        let drop_vbuf_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<DropVertex>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &[
+                wgpu::VertexAttribute {
+                    offset: 0,
+                    shader_location: 0,
+                    format: wgpu::VertexFormat::Float32x3,
+                },
+                wgpu::VertexAttribute {
+                    offset: 12,
+                    shader_location: 1,
+                    format: wgpu::VertexFormat::Float32x2,
+                },
+                wgpu::VertexAttribute {
+                    offset: 20,
+                    shader_location: 2,
+                    format: wgpu::VertexFormat::Float32,
+                },
+                wgpu::VertexAttribute {
+                    offset: 24,
+                    shader_location: 3,
+                    format: wgpu::VertexFormat::Uint32,
+                },
+            ],
+        };
+        let pipeline_drop = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("emc-drop-pipe"),
+            layout: Some(&drop_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_drop"),
+                buffers: std::slice::from_ref(&drop_vbuf_layout),
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_drop"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: surface_config.format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth24Plus,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
+        let drop_vb = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("emc-drop-vb"),
+            size: (INITIAL_DROP_VERT_CAP * std::mem::size_of::<DropVertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let drop_ib = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("emc-drop-ib"),
+            size: (INITIAL_DROP_IDX_CAP * std::mem::size_of::<u32>()) as u64,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("emc-frame-ub"),
             size: std::mem::size_of::<FrameUniforms>() as u64,
@@ -436,6 +536,11 @@ impl Wgpu3dRenderer {
             depth_view,
             pipeline_opaque,
             pipeline_cutout,
+            pipeline_drop,
+            drop_vb,
+            drop_ib,
+            drop_vert_cap: INITIAL_DROP_VERT_CAP,
+            drop_idx_cap: INITIAL_DROP_IDX_CAP,
             uniform_buffer,
             uniform_bind_group,
             atlas_bind_group,
@@ -742,6 +847,36 @@ impl WorldRenderer for Wgpu3dRenderer {
         self.queue
             .write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
 
+        // Build dynamic mini-cube geometry for all physical dropped items in the world
+        let (drop_verts, drop_indices) = build_dropped_item_mesh(sim, self.reduced_motion);
+        let drop_index_count = drop_indices.len() as u32;
+        if !drop_verts.is_empty() && !drop_indices.is_empty() {
+            if drop_verts.len() > self.drop_vert_cap {
+                let new_cap = drop_verts.len().next_power_of_two();
+                self.drop_vb = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("emc-drop-vb"),
+                    size: (new_cap * std::mem::size_of::<DropVertex>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.drop_vert_cap = new_cap;
+            }
+            if drop_indices.len() > self.drop_idx_cap {
+                let new_cap = drop_indices.len().next_power_of_two();
+                self.drop_ib = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("emc-drop-ib"),
+                    size: (new_cap * std::mem::size_of::<u32>()) as u64,
+                    usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+                self.drop_idx_cap = new_cap;
+            }
+            self.queue
+                .write_buffer(&self.drop_vb, 0, bytemuck::cast_slice(&drop_verts));
+            self.queue
+                .write_buffer(&self.drop_ib, 0, bytemuck::cast_slice(&drop_indices));
+        }
+
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -804,6 +939,16 @@ impl WorldRenderer for Wgpu3dRenderer {
                     }
                 }
             }
+
+            // Pass 3: Spinning, bobbing dropped-item mini-blocks
+            if drop_index_count > 0 {
+                pass.set_pipeline(&self.pipeline_drop);
+                pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+                pass.set_bind_group(1, &self.atlas_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.drop_vb.slice(..));
+                pass.set_index_buffer(self.drop_ib.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..drop_index_count, 0, 0..1);
+            }
         }
 
         self.queue.submit(Some(encoder.finish()));
@@ -813,6 +958,81 @@ impl WorldRenderer for Wgpu3dRenderer {
     fn dispose(&mut self) {
         self.chunks.clear();
     }
+}
+
+/// Builds 6-face textured mini-cubes (side ~0.34 blocks) for all dropped items currently in the world.
+fn build_dropped_item_mesh(
+    sim: &WorldSimulation,
+    reduced_motion: bool,
+) -> (Vec<DropVertex>, Vec<u32>) {
+    if sim.dropped_items.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let mut verts = Vec::with_capacity(sim.dropped_items.len() * 24);
+    let mut indices = Vec::with_capacity(sim.dropped_items.len() * 36);
+    let h = 0.17f32; // half-size -> 0.34 block cube
+
+    // 6 faces: (face_dir, shade, 4 local corners in CCW order)
+    let faces: [(u8, f32, [[f32; 3]; 4]); 6] = [
+        (0, 0.86, [[h, -h, h], [h, -h, -h], [h, h, -h], [h, h, h]]), // +X
+        (
+            1,
+            0.86,
+            [[-h, -h, -h], [-h, -h, h], [-h, h, h], [-h, h, -h]],
+        ), // -X
+        (2, 1.00, [[-h, h, h], [h, h, h], [h, h, -h], [-h, h, -h]]), // +Y
+        (
+            3,
+            0.62,
+            [[-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h]],
+        ), // -Y
+        (4, 0.78, [[-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h]]), // +Z
+        (
+            5,
+            0.78,
+            [[h, -h, -h], [-h, -h, -h], [-h, h, -h], [h, h, -h]],
+        ), // -Z
+    ];
+    let uvs: [[f32; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+
+    for item in &sim.dropped_items {
+        let angle = if reduced_motion {
+            0.35
+        } else {
+            item.age_secs * 2.1 + (item.id as f32) * 0.7
+        };
+        let bob = if reduced_motion {
+            0.0
+        } else {
+            (item.age_secs * 3.4 + (item.id as f32) * 0.5).sin() * 0.08
+        };
+        let (sa, ca) = angle.sin_cos();
+        let center_x = item.pos.x;
+        let center_y = item.pos.y + 0.24 + bob;
+        let center_z = item.pos.z;
+
+        for &(face_dir, shade, corners) in &faces {
+            let tex_layer = u32::from(
+                item.voxel
+                    .texture_layer(face_dir, sim.world.guardian_gold_border)
+                    .as_index(),
+            );
+            let base = verts.len() as u32;
+            for (ci, c) in corners.iter().enumerate() {
+                let rx = c[0] * ca - c[2] * sa;
+                let rz = c[0] * sa + c[2] * ca;
+                verts.push(DropVertex {
+                    pos: [center_x + rx, center_y + c[1], center_z + rz],
+                    uv: uvs[ci],
+                    shade,
+                    tex_layer,
+                });
+            }
+            indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        }
+    }
+
+    (verts, indices)
 }
 
 #[cfg(target_arch = "wasm32")]

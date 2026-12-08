@@ -308,6 +308,37 @@ impl WorldRenderer for ExpeditionMap2dRenderer {
                 ctx.fill_rect(wx - 7.0, wy - 7.0, 14.0, 14.0);
             }
 
+            // Physical dropped block items resting in the world (with subtle bob + bright outline)
+            for item in &sim.dropped_items {
+                let ix = origin_x + f64::from(item.pos.x) * tile;
+                let bob = if self.reduced_motion {
+                    0.0
+                } else {
+                    f64::from((item.age_secs * 4.2).sin() * 2.5)
+                };
+                let iy = origin_y + f64::from(item.pos.z) * tile + bob;
+                let drop_sz = (tile * 0.36).clamp(8.0, 18.0);
+                let half = drop_sz * 0.5;
+                ctx.set_fill_style_str("#000000");
+                ctx.fill_rect(
+                    ix - half - 1.5,
+                    iy - half - 1.5,
+                    drop_sz + 3.0,
+                    drop_sz + 3.0,
+                );
+                let col = voxel_2d_color(item.voxel, &palette, sim.world.guardian_gold_border);
+                ctx.set_fill_style_str(col);
+                ctx.fill_rect(ix - half, iy - half, drop_sz, drop_sz);
+                ctx.set_stroke_style_str(CORE_COLORS.gold);
+                ctx.set_line_width(1.5);
+                ctx.stroke_rect(
+                    ix - half - 0.5,
+                    iy - half - 0.5,
+                    drop_sz + 1.0,
+                    drop_sz + 1.0,
+                );
+            }
+
             // 2D pixel break particles
             for p in &sim.particles {
                 let px = origin_x + f64::from(p.pos.x) * tile;
@@ -319,13 +350,19 @@ impl WorldRenderer for ExpeditionMap2dRenderer {
                 ctx.fill_rect(px - 3.0, py - 3.0, 6.0, 6.0);
             }
 
-            // Player directional marker at center
+            // Player directional marker at center (compact tucked silhouette when crouching)
             let cx = w * 0.5;
             let cy = h * 0.5;
+            let outer = if sim.player.crouching { 13.0 } else { 16.0 };
+            let inner = if sim.player.crouching { 9.0 } else { 12.0 };
             ctx.set_fill_style_str("#000000");
-            ctx.fill_rect(cx - 8.0, cy - 8.0, 16.0, 16.0);
-            ctx.set_fill_style_str(CORE_COLORS.gold);
-            ctx.fill_rect(cx - 6.0, cy - 6.0, 12.0, 12.0);
+            ctx.fill_rect(cx - outer * 0.5, cy - outer * 0.5, outer, outer);
+            ctx.set_fill_style_str(if sim.player.crouching {
+                CORE_COLORS.diamond_cyan
+            } else {
+                CORE_COLORS.gold
+            });
+            ctx.fill_rect(cx - inner * 0.5, cy - inner * 0.5, inner, inner);
             let fwd = sim.player.forward_dir();
             ctx.set_fill_style_str("#FFFFFF");
             ctx.fill_rect(
