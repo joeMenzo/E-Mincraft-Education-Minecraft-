@@ -271,6 +271,7 @@ impl WorldRenderer for ExpeditionMap2dRenderer {
                                 VoxelId::QuizChest => "?",
                                 VoxelId::BeaconOfRecall => "◎",
                                 VoxelId::GuardianShrine => "★",
+                                VoxelId::CraftingTable => "⊞",
                                 _ => "•",
                             };
                             ctx.set_font("bold 14px 'Atkinson Hyperlegible', sans-serif");
@@ -484,6 +485,7 @@ fn voxel_2d_color(v: VoxelId, palette: &ThemePalette, gold_border: bool) -> &'st
         VoxelId::StoneBlock | VoxelId::Cobblestone => CORE_COLORS.stone_gray,
         VoxelId::DeepslateBlock => CORE_COLORS.deepslate,
         VoxelId::OakPlanks | VoxelId::OakLog => "#8A5C33",
+        VoxelId::CraftingTable => "#A87442",
         VoxelId::SandstoneBlock => "#D8BC7A",
         VoxelId::CrystalGlass => CORE_COLORS.diamond_cyan,
         VoxelId::MossyStone => palette.biomes[0],

@@ -10,7 +10,7 @@ use rand_core::{RngCore, SeedableRng};
 
 pub const TEX_SIZE: usize = 16;
 pub const TEX_PIXELS: usize = TEX_SIZE * TEX_SIZE;
-pub const ATLAS_LAYERS: usize = 36;
+pub const ATLAS_LAYERS: usize = 38;
 pub const CB_PATTERN_LAYERS: usize = 8;
 pub const CRACK_LAYERS: usize = 10;
 
@@ -54,6 +54,8 @@ pub enum TextureLayer {
     Sign = 33,
     OakLogTop = 34,
     GoldBedrock = 35,
+    CraftingTableTop = 36,
+    CraftingTableSide = 37,
 }
 
 impl TextureLayer {
@@ -94,6 +96,8 @@ impl TextureLayer {
         Self::Sign,
         Self::OakLogTop,
         Self::GoldBedrock,
+        Self::CraftingTableTop,
+        Self::CraftingTableSide,
     ];
 
     pub const fn as_index(self) -> u8 {
@@ -138,6 +142,8 @@ impl TextureLayer {
             Self::Sign => "sign",
             Self::OakLogTop => "oak_log_top",
             Self::GoldBedrock => "gold_bedrock",
+            Self::CraftingTableTop => "crafting_table_top",
+            Self::CraftingTableSide => "crafting_table_side",
         }
     }
 
@@ -169,6 +175,11 @@ impl TextureLayer {
             BlockKind::StoneBlock => Self::Stone,
             BlockKind::DeepslateBlock => Self::Deepslate,
             BlockKind::OakPlanks => Self::OakPlanks,
+            BlockKind::CraftingTable => match face_dir {
+                2 => Self::CraftingTableTop,
+                3 => Self::OakPlanks,
+                _ => Self::CraftingTableSide,
+            },
             BlockKind::Cobblestone => Self::Cobblestone,
             BlockKind::SandstoneBlock => Self::Sandstone,
             BlockKind::CrystalGlass => Self::CrystalGlass,
@@ -1106,6 +1117,72 @@ fn synthesize_layer(
             for x in 0..16 {
                 set_px(&mut g, x, 0, trim);
                 set_px(&mut g, x, 15, trim);
+            }
+            g
+        }
+        TextureLayer::CraftingTableTop => {
+            // Classic Minecraft Crafting Table top: dark oak border + warm tabletop + 3x3 dark grid lines
+            let mut g = noise_grid(&mut rng, "#C8955A", 0.05);
+            let border = parse_hex_rgba("#6E4422");
+            let grid_line = parse_hex_rgba("#4A2C14");
+            let corner_pin = parse_hex_rgba("#3B2210");
+            for i in 0..16 {
+                set_px(&mut g, i, 0, border);
+                set_px(&mut g, i, 1, border);
+                set_px(&mut g, i, 14, border);
+                set_px(&mut g, i, 15, border);
+                set_px(&mut g, 0, i, border);
+                set_px(&mut g, 1, i, border);
+                set_px(&mut g, 14, i, border);
+                set_px(&mut g, 15, i, border);
+            }
+            // Inner 3x3 crafting grid divisions at coordinates 5 and 10
+            for i in 2..14 {
+                set_px(&mut g, i, 5, grid_line);
+                set_px(&mut g, i, 10, grid_line);
+                set_px(&mut g, 5, i, grid_line);
+                set_px(&mut g, 10, i, grid_line);
+            }
+            // Corner pegs
+            for (x, y) in [(1, 1), (14, 1), (1, 14), (14, 14)] {
+                set_px(&mut g, x, y, corner_pin);
+            }
+            g
+        }
+        TextureLayer::CraftingTableSide => {
+            // Oak workbench side with dark tabletop lip + pixel-art hanging saw and hammer
+            let mut g = noise_grid(&mut rng, "#9B6A3C", 0.05);
+            let seam = parse_hex_rgba("#6B4A2A");
+            let rim = parse_hex_rgba("#5C371B");
+            let metal = parse_hex_rgba("#C8CCD4");
+            let metal_dark = parse_hex_rgba("#767A84");
+            let handle = parse_hex_rgba("#4A2C14");
+            for y in (0..16).step_by(4) {
+                for x in 0..16 {
+                    set_px(&mut g, x, y, seam);
+                }
+            }
+            // Top dark bench overhang lip
+            for y in 0..3 {
+                for x in 0..16 {
+                    set_px(&mut g, x, y, rim);
+                }
+            }
+            // Hanging saw on left (x=3..6, y=5..13)
+            for x in 3..6 {
+                set_px(&mut g, x, 5, handle);
+            }
+            for y in 6..13 {
+                set_px(&mut g, 4, y, metal);
+                set_px(&mut g, 5, y, if y % 2 == 0 { metal_dark } else { metal });
+            }
+            // Hanging hammer on right (x=10..13, y=5..13)
+            for x in 9..14 {
+                set_px(&mut g, x, 6, metal_dark);
+                set_px(&mut g, x, 7, metal);
+            }
+            for y in 8..13 {
+                set_px(&mut g, 11, y, handle);
             }
             g
         }

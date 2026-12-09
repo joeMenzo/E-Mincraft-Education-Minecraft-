@@ -222,8 +222,16 @@ pub fn WorldHud(
                     <McIconButton
                         id="hud-inventory-btn"
                         aria_label="Open Inventory and Crafting (E)"
-                        pressed=Signal::derive(move || session.inventory_open.get())
-                        on_click=Callback::new(move |_| session.inventory_open.update(|v| *v = !*v))
+                        pressed=Signal::derive(move || {
+                            session.inventory_open.get() || session.crafting_table_open.get()
+                        })
+                        on_click=Callback::new(move |_| {
+                            if session.crafting_table_open.get_untracked() {
+                                session.crafting_table_open.set(false);
+                            } else {
+                                session.inventory_open.update(|v| *v = !*v);
+                            }
+                        })
                     >
                         "🎒"
                     </McIconButton>

@@ -130,6 +130,7 @@ pub struct WorldSessionStore {
     pub pending_major_insight: RwSignal<Option<AdvancementToast>>,
     pub inventory: RwSignal<PlayerInventory>,
     pub inventory_open: RwSignal<bool>,
+    pub crafting_table_open: RwSignal<bool>,
     pub codex_open: RwSignal<bool>,
     pub adv_tree_open: RwSignal<bool>,
     pub pause_open: RwSignal<bool>,
@@ -201,6 +202,7 @@ impl WorldSessionStore {
             pending_major_insight: RwSignal::new(None),
             inventory: RwSignal::new(PlayerInventory::empty()),
             inventory_open: RwSignal::new(false),
+            crafting_table_open: RwSignal::new(false),
             codex_open: RwSignal::new(false),
             adv_tree_open: RwSignal::new(false),
             pause_open: RwSignal::new(false),
@@ -251,6 +253,7 @@ impl WorldSessionStore {
         self.device_mode.get().is_none()
             || self.active_popup.get().is_some()
             || self.inventory_open.get()
+            || self.crafting_table_open.get()
             || self.codex_open.get()
             || self.adv_tree_open.get()
             || self.pause_open.get()
@@ -336,6 +339,7 @@ impl WorldSessionStore {
 
         set_global_popup_ducked(true);
         self.inventory_open.set(false);
+        self.crafting_table_open.set(false);
         self.codex_open.set(false);
         self.adv_tree_open.set(false);
         self.map_open.set(false);

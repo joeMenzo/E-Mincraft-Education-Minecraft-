@@ -1,9 +1,9 @@
 // E-Minecraft Unified Voxel Uber-Shader (WebGPU + WebGL2 via Naga)
 // Uses a single 256x256 2D texture atlas (16x16 grid of 16x16 pixel tiles = 256 slots):
-//   0..36  : Albedo RGBA tiles
-//   36..72 : Emissive mask tiles
-//   72..80 : Colorblind high-contrast pattern tiles
-//   80..90 : 10-stage break crack tiles
+//   0..38  : Albedo RGBA tiles
+//   38..76 : Emissive mask tiles
+//   76..84 : Colorblind high-contrast pattern tiles
+//   84..94 : 10-stage break crack tiles
 // 100% WebGPU + WebGL2 + software GL reliable with Nearest filtering and zero bleeding!
 
 struct FrameUniforms {
@@ -25,9 +25,9 @@ struct ChunkOrigin {
 @group(1) @binding(1) var block_sampler: sampler;
 @group(2) @binding(0) var<uniform> chunk_u: ChunkOrigin;
 
-const EMIS_BASE: u32 = 36u;
-const CB_BASE: u32 = 72u;
-const CRACK_BASE: u32 = 80u;
+const EMIS_BASE: u32 = 38u;
+const CB_BASE: u32 = 76u;
+const CRACK_BASE: u32 = 84u;
 
 struct VsIn {
     @location(0) packed_pos_norm_ao: u32,

@@ -596,6 +596,9 @@ pub fn WorldPage() -> impl IntoView {
                         if let Some(tgt) = &sim.target {
                             let label = if tgt.voxel == VoxelId::QuizChest {
                                 "Quiz Chest — Click, Right-Click, or press F to open!".to_string()
+                            } else if tgt.voxel == VoxelId::CraftingTable {
+                                "Crafting Table — Right-Click or press F to craft (3×3)!"
+                                    .to_string()
                             } else if let Some(kid) =
                                 tgt.binding.as_ref().and_then(|b| b.ku_id.as_ref())
                             {
@@ -768,6 +771,8 @@ pub fn WorldPage() -> impl IntoView {
                                 session.play_cue(&SoundCue::QuizWrong);
                                 session.active_popup_tab.set(PopupTab::Quiz);
                             }
+                        } else if session.crafting_table_open.get_untracked() {
+                            session.crafting_table_open.set(false);
                         } else if session.inventory_open.get_untracked() {
                             session.inventory_open.set(false);
                         } else if session.codex_open.get_untracked() {
@@ -790,13 +795,15 @@ pub fn WorldPage() -> impl IntoView {
                     let km = session.settings.get_untracked().keymap;
                     let action = km.action_for_code(&code);
 
-                    // Toggle Inventory closed with E (or remapped key) without interfering with other modals
+                    // Toggle Inventory or Crafting Table closed with E (or remapped key)
                     if action == Some(KeyAction::Inventory)
-                        && session.inventory_open.get_untracked()
+                        && (session.inventory_open.get_untracked()
+                            || session.crafting_table_open.get_untracked())
                     {
                         ke.prevent_default();
                         if !ke.repeat() {
                             session.inventory_open.set(false);
+                            session.crafting_table_open.set(false);
                         }
                         return;
                     }
@@ -2241,6 +2248,12 @@ fn handle_interact_or_place(
     };
 
     match target.voxel {
+        VoxelId::CraftingTable if !session.is_crouching.get_untracked() => {
+            session.inventory_open.set(false);
+            session.crafting_table_open.set(true);
+            play_global_sound(&SoundCue::UiClick);
+            return;
+        }
         VoxelId::LoreBookshelf => {
             session.codex_open.set(true);
             play_global_sound(&SoundCue::UiClick);

@@ -50,6 +50,7 @@ pub enum VoxelId {
     LanternBlock = 25,
     GlowFlower = 26,
     TorchBlock = 27,
+    CraftingTable = 28,
 }
 
 impl VoxelId {
@@ -82,6 +83,7 @@ impl VoxelId {
             25 => Self::LanternBlock,
             26 => Self::GlowFlower,
             27 => Self::TorchBlock,
+            28 => Self::CraftingTable,
             _ => Self::Air,
         }
     }
@@ -116,6 +118,7 @@ impl VoxelId {
             "lantern" | "lantern_block" => Self::LanternBlock,
             "glow_flower" | "oak_sapling" => Self::GlowFlower,
             "torch" | "torch_block" => Self::TorchBlock,
+            "crafting_table" => Self::CraftingTable,
             _ => Self::StoneBlock,
         }
     }
@@ -150,6 +153,7 @@ impl VoxelId {
             Self::LanternBlock => "lantern",
             Self::GlowFlower => "oak_sapling",
             Self::TorchBlock => "torch_block",
+            Self::CraftingTable => "crafting_table",
         }
     }
 
@@ -193,6 +197,7 @@ impl VoxelId {
             Self::LanternBlock => BlockKind::LanternBlock,
             Self::GlowFlower => BlockKind::GlowFlower,
             Self::TorchBlock => BlockKind::TorchBlock,
+            Self::CraftingTable => BlockKind::CraftingTable,
         })
     }
 
@@ -226,6 +231,7 @@ impl VoxelId {
             Self::LanternBlock => "Lantern",
             Self::GlowFlower => "Glow Flower",
             Self::TorchBlock => "Torch",
+            Self::CraftingTable => "Crafting Table",
         }
     }
 
@@ -281,6 +287,7 @@ impl VoxelId {
                 BlockMaterial::Dirt
             }
             Self::OakPlanks
+            | Self::CraftingTable
             | Self::OakLog
             | Self::QuizChest
             | Self::LoreBookshelf
@@ -303,6 +310,7 @@ impl VoxelId {
             Self::OakLeaves | Self::CloudBlock => 260.0,
             Self::GrassBlock | Self::DirtBlock => 500.0,
             Self::OakPlanks
+            | Self::CraftingTable
             | Self::OakLog
             | Self::LoreBookshelf
             | Self::DiagramPainting

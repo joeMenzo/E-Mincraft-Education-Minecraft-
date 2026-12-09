@@ -694,7 +694,10 @@ impl WorldSimulation {
             VoxelId::KnowledgeOre => "#6FCF4A",
             VoxelId::InsightCrystal => "#4AEDD9",
             VoxelId::GrassBlock => "#6FCF4A",
-            VoxelId::DirtBlock | VoxelId::OakPlanks | VoxelId::QuizChest => "#9B6A3C",
+            VoxelId::DirtBlock
+            | VoxelId::OakPlanks
+            | VoxelId::CraftingTable
+            | VoxelId::QuizChest => "#9B6A3C",
             VoxelId::RuneDoor => "#9B6BFF",
             VoxelId::StoryCampfire => "#E07A3C",
             _ => "#8A8A8A",

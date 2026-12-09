@@ -590,7 +590,38 @@ html[data-motion="off"] .mc-glyph-bar {
     0 0 0 2px var(--bevel-outline);
 }
 
-/* Official Minecraft 2x2 Crafting Square + Arrow -> Output Slot */
+.mc-inv-slot--drop-target:hover {
+  background: #B8C4D8;
+  box-shadow:
+    inset 0 0 0 3px #FFFFFF,
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-holding-cursor,
+.mc-holding-cursor .mc-inv-slot {
+  cursor: grabbing;
+}
+
+/* Official Minecraft Floating Cursor Stack */
+.mc-floating-cursor {
+  position: fixed;
+  z-index: 9999;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transform: translate(-50%, -50%) scale(1.08);
+  filter: drop-shadow(3px 5px 0 rgba(0, 0, 0, 0.55));
+}
+
+.mc-floating-cursor__count {
+  right: 0;
+  bottom: 0;
+  font-size: 13px;
+}
+
+/* Official Minecraft 2x2 & 3x3 Crafting Square + Arrow -> Output Slot */
 .mc-mc-craft-bench {
   display: flex;
   flex-direction: column;
@@ -631,6 +662,25 @@ html[data-motion="off"] .mc-glyph-bar {
     inset 2px 2px 0 #555555,
     inset -2px -2px 0 #FFFFFF,
     0 0 0 2px var(--bevel-outline);
+}
+
+.mc-craft-grid-3x3 {
+  display: grid;
+  grid-template-columns: repeat(3, 50px);
+  grid-template-rows: repeat(3, 50px);
+  gap: 4px;
+  padding: 5px;
+  background: #9E9E9E;
+  box-shadow:
+    inset 2px 2px 0 #555555,
+    inset -2px -2px 0 #FFFFFF,
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-craft-grid-3x3 .mc-craft-slot {
+  width: 50px;
+  height: 50px;
+  min-height: 50px;
 }
 
 .mc-craft-slot {
@@ -719,6 +769,16 @@ html[data-motion="off"] .mc-glyph-bar {
   box-shadow: 0 0 0 2px var(--bevel-outline);
 }
 
+.mc-mini-grid-3x3 {
+  display: grid;
+  grid-template-columns: repeat(3, 17px);
+  grid-template-rows: repeat(3, 17px);
+  gap: 2px;
+  padding: 2px;
+  background: #6A6A74;
+  box-shadow: 0 0 0 2px var(--bevel-outline);
+}
+
 .mc-mini-slot {
   width: 22px;
   height: 22px;
@@ -728,6 +788,11 @@ html[data-motion="off"] .mc-glyph-bar {
   box-shadow:
     inset 1px 1px 0 #26262E,
     inset -1px -1px 0 #7E7E8A;
+}
+
+.mc-mini-slot--sm {
+  width: 17px;
+  height: 17px;
 }
 
 .mc-mini-arrow {

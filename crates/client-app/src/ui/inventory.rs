@@ -1,15 +1,17 @@
-//! Official Minecraft-style Player Inventory & 2x2 Crafting Modal (`E` key).
-//! - Classic 2x2 crafting square + arrow -> Result Slot (shaped & shapeless recipes).
-//! - Left-click to move/swap/merge stacks between inventory & 2x2 grid;
-//!   Right-click with a selected stack to place 1 item into a slot;
-//!   Shift+Click a crafting slot to return it, or Shift+Click the Result Slot to craft max.
-//! - Recipe Book side panel with visual 2x2 pattern previews and 1-click "Fill 2×2" from inventory.
-//! - Automatically returns any items left in the 2x2 grid to the player's inventory on close.
+//! Official Minecraft-style Player Inventory (2x2) & Crafting Table (3x3) Modal.
+//! - Real Minecraft floating cursor item: click any slot to lift its stack onto your cursor so it
+//!   floats under your pointer; left-click a slot to place/merge/swap; right-click to pick up half
+//!   (when empty) or place 1 item at a time (when holding); Shift+Click for quick transfer.
+//! - Official 2x2 Inventory crafting square (`E`) + 3x3 Crafting Table square (Right-Click placed
+//!   Crafting Table block) with pixel arrow -> Result Slot.
+//! - Recipe Book side panel with mini 2x2 / 3x3 pattern previews and 1-click auto-fill.
+//! - Automatically returns any floating cursor item and any items left in the crafting grid back
+//!   to player inventory whenever the modal closes.
 
 use crate::gameplay::{
-    item_display_name, item_max_stack, item_visual, lookup_item, match_crafting_grid, CraftError,
-    ItemStack, ItemVisual, CRAFTING_GRID_SLOTS, CRAFTING_RECIPES, HOTBAR_SLOTS,
-    TOTAL_INVENTORY_SLOTS,
+    consume_grid_once, item_display_name, item_max_stack, item_visual, lookup_item,
+    match_crafting_grid_dim, CraftError, ItemStack, ItemVisual, CRAFTING_RECIPES, HOTBAR_SLOTS,
+    INVENTORY_CRAFT_DIM, TABLE_CRAFT_DIM, TABLE_GRID_SLOTS, TOTAL_INVENTORY_SLOTS,
 };
 use crate::state::WorldSessionStore;
 use crate::ui::focus::{
@@ -37,63 +39,102 @@ fn render_item_visual(visual: ItemVisual, size_px: u32) -> AnyView {
     }
 }
 
-fn swap_or_merge_pair(from: &mut Option<ItemStack>, to: &mut Option<ItemStack>) {
-    let same = match (&*from, &*to) {
-        (Some(a), Some(b)) => a.item_id == b.item_id,
-        _ => false,
-    };
-    if same {
-        if let (Some(a), Some(b)) = (from.as_mut(), to.as_mut()) {
-            let max_stack = item_max_stack(&a.item_id).max(1);
-            if b.count < max_stack {
-                let moved = a.count.min(max_stack - b.count);
-                b.count += moved;
-                a.count -= moved;
-                if a.count == 0 {
-                    *from = None;
-                }
-                return;
-            }
+/// Official Minecraft left-click interaction between floating `cursor` and a target `slot`.
+fn minecraft_left_click_slot(cursor: &mut Option<ItemStack>, slot: &mut Option<ItemStack>) -> bool {
+    match (cursor.as_mut(), slot.as_mut()) {
+        // Cursor empty, slot has stack -> pick up entire stack onto cursor!
+        (None, Some(_)) => {
+            *cursor = slot.take();
+            true
         }
+        // Cursor has stack, slot empty -> place entire stack into slot!
+        (Some(_), None) => {
+            *slot = cursor.take();
+            true
+        }
+        // Both occupied
+        (Some(held), Some(dst)) => {
+            if held.item_id == dst.item_id {
+                let max_stack = item_max_stack(&dst.item_id).max(1);
+                if dst.count < max_stack {
+                    let moved = held.count.min(max_stack - dst.count);
+                    dst.count += moved;
+                    held.count -= moved;
+                    if held.count == 0 {
+                        *cursor = None;
+                    }
+                    return true;
+                }
+            }
+            // Different items (or full stack): swap!
+            std::mem::swap(cursor, slot);
+            true
+        }
+        (None, None) => false,
     }
-    std::mem::swap(from, to);
 }
 
-fn place_one_from_pair(from: &mut Option<ItemStack>, to: &mut Option<ItemStack>) -> bool {
-    let Some(src) = from.as_mut() else {
-        return false;
-    };
-    if src.count == 0 {
-        *from = None;
-        return false;
-    }
-    match to.as_mut() {
-        None => {
-            let id = src.item_id.clone();
-            src.count -= 1;
-            if src.count == 0 {
-                *from = None;
+/// Official Minecraft right-click interaction between floating `cursor` and a target `slot`:
+/// - Cursor empty: pick up half (rounded up) of the slot's stack onto the cursor.
+/// - Cursor holding item: place 1 single item into an empty or matching slot (or swap if different).
+fn minecraft_right_click_slot(
+    cursor: &mut Option<ItemStack>,
+    slot: &mut Option<ItemStack>,
+) -> bool {
+    match (cursor.as_mut(), slot.as_mut()) {
+        // Cursor empty -> pick up half (ceil)
+        (None, Some(src)) => {
+            let take = src.count.div_ceil(2);
+            if take == 0 {
+                return false;
             }
-            *to = Some(ItemStack {
+            let id = src.item_id.clone();
+            src.count -= take;
+            if src.count == 0 {
+                *slot = None;
+            }
+            *cursor = Some(ItemStack {
+                item_id: id,
+                count: take,
+            });
+            true
+        }
+        // Cursor holding item, slot empty -> place 1 item
+        (Some(held), None) => {
+            if held.count == 0 {
+                *cursor = None;
+                return false;
+            }
+            let id = held.item_id.clone();
+            held.count -= 1;
+            if held.count == 0 {
+                *cursor = None;
+            }
+            *slot = Some(ItemStack {
                 item_id: id,
                 count: 1,
             });
             true
         }
-        Some(dst) if dst.item_id == src.item_id => {
-            let max_stack = item_max_stack(&dst.item_id).max(1);
-            if dst.count < max_stack {
-                dst.count += 1;
-                src.count -= 1;
-                if src.count == 0 {
-                    *from = None;
+        // Cursor holding item, slot occupied
+        (Some(held), Some(dst)) => {
+            if held.item_id == dst.item_id {
+                let max_stack = item_max_stack(&dst.item_id).max(1);
+                if dst.count < max_stack {
+                    dst.count += 1;
+                    held.count -= 1;
+                    if held.count == 0 {
+                        *cursor = None;
+                    }
+                    return true;
                 }
-                true
-            } else {
                 false
+            } else {
+                std::mem::swap(cursor, slot);
+                true
             }
         }
-        _ => false,
+        (None, None) => false,
     }
 }
 
@@ -102,20 +143,58 @@ pub fn InventoryModal(#[prop(into)] on_drop_item: Callback<(String, u32)>) -> im
     let session = expect_context::<WorldSessionStore>();
     let modal_ref = NodeRef::<leptos::html::Div>::new();
     let prev_focus = StoredValue::new_local(None::<web_sys::HtmlElement>);
-    let crafting_grid =
-        RwSignal::new([None, None, None, None] as [Option<ItemStack>; CRAFTING_GRID_SLOTS]);
-    let selected_slot = RwSignal::new(Option::<SlotRef>::None);
+
+    // 9-cell crafting grid buffer: Inventory uses 0..4 (2x2), Crafting Table uses 0..9 (3x3)
+    let crafting_grid = RwSignal::new(vec![None::<ItemStack>; TABLE_GRID_SLOTS]);
+    // Official Minecraft floating cursor stack & pointer screen position
+    let cursor_item = RwSignal::new(Option::<ItemStack>::None);
+    let cursor_pos = RwSignal::new((0.0_f64, 0.0_f64));
     let craftable_only = RwSignal::new(false);
     let status_msg = RwSignal::new(Option::<String>::None);
 
-    let return_grid_items = move || {
+    let active_dim = move || -> usize {
+        if session.crafting_table_open.get_untracked() {
+            TABLE_CRAFT_DIM
+        } else {
+            INVENTORY_CRAFT_DIM
+        }
+    };
+
+    let return_held_and_grid = move || {
+        let mut held = cursor_item.get_untracked();
+        let mut grid_now = crafting_grid.get_untracked();
+        let has_held = held.is_some();
+        let has_grid = grid_now.iter().any(Option::is_some);
+        if !has_held && !has_grid {
+            return;
+        }
+        let mut overflow: Vec<(String, u32)> = Vec::new();
+        session.inventory.update(|inv| {
+            if let Some(st) = held.take() {
+                let left = inv.add_item(&st.item_id, st.count);
+                if left > 0 {
+                    overflow.push((st.item_id, left));
+                }
+            }
+            let grid_over = inv.return_slice_to_inventory(&mut grid_now);
+            overflow.extend(grid_over);
+        });
+        cursor_item.set(None);
+        crafting_grid.set(grid_now);
+        session.sync_hotbar_from_inventory();
+        for (id, count) in overflow {
+            on_drop_item.run((id, count));
+        }
+    };
+
+    let return_grid_only = move || {
         let mut grid_now = crafting_grid.get_untracked();
         if grid_now.iter().all(Option::is_none) {
             return;
         }
         let mut overflow = Vec::new();
         session.inventory.update(|inv| {
-            overflow = inv.return_grid_to_inventory(&mut grid_now);
+            overflow = inv.return_slice_to_inventory(&mut grid_now);
         });
         crafting_grid.set(grid_now);
         session.sync_hotbar_from_inventory();
@@ -125,8 +204,9 @@ pub fn InventoryModal(#[prop(into)] on_drop_item: Callback<(String, u32)>) -> im
     };
 
     Effect::new(move |_| {
-        if session.inventory_open.get() {
-            selected_slot.set(None);
+        let inv_open = session.inventory_open.get();
+        let table_open = session.crafting_table_open.get();
+        if inv_open || table_open {
             status_msg.set(None);
             if prev_focus.with_value(|v| v.is_none()) {
                 prev_focus.set_value(capture_active_element());
@@ -135,841 +215,980 @@ pub fn InventoryModal(#[prop(into)] on_drop_item: Callback<(String, u32)>) -> im
                 focus_first_in_container(el.as_ref());
             }
         } else {
-            // Return any items left in the 2x2 crafting square back to inventory on close (official Minecraft behavior!)
-            return_grid_items();
-            selected_slot.set(None);
+            // Safely return both floating cursor item and crafting grid items when closing!
+            return_held_and_grid();
             prev_focus.with_value(|el| restore_focus(el.as_ref()));
             prev_focus.set_value(None);
         }
     });
 
     let close = Callback::new(move |()| {
-        return_grid_items();
-        selected_slot.set(None);
+        return_held_and_grid();
         session.inventory_open.set(false);
+        session.crafting_table_open.set(false);
     });
 
-    let get_stack_at = move |target: SlotRef| -> Option<ItemStack> {
-        match target {
-            SlotRef::Inventory(idx) => session.inventory.get_untracked().slot(idx).cloned(),
-            SlotRef::CraftGrid(idx) => crafting_grid.get_untracked().get(idx).cloned().flatten(),
+    let upgrade_pickaxe_if_needed = move |output_item: &str| {
+        if let Some(new_tier) = lookup_item(output_item).and_then(|d| d.pickaxe_tier) {
+            session.progress.update(|p_opt| {
+                if let Some(p) = p_opt {
+                    let rank = |t: emc_core::ToolTier| match t {
+                        emc_core::ToolTier::Wooden => 1,
+                        emc_core::ToolTier::Stone => 2,
+                        emc_core::ToolTier::Iron => 3,
+                        emc_core::ToolTier::Diamond => 4,
+                    };
+                    if rank(new_tier) > rank(p.tool_tier) {
+                        p.tool_tier = new_tier;
+                    }
+                }
+            });
         }
     };
 
-    let move_or_swap = move |from: SlotRef, to: SlotRef| {
-        if from == to {
-            return;
-        }
-        match (from, to) {
-            (SlotRef::Inventory(a), SlotRef::Inventory(b)) => {
-                session.inventory.update(|inv| {
-                    inv.swap_or_merge_slots(a, b);
-                });
-            }
-            (SlotRef::CraftGrid(a), SlotRef::CraftGrid(b)) => {
-                crafting_grid.update(|grid| {
-                    let mut sa = grid[a].take();
-                    let mut sb = grid[b].take();
-                    swap_or_merge_pair(&mut sa, &mut sb);
-                    grid[a] = sa;
-                    grid[b] = sb;
-                });
-            }
-            (SlotRef::Inventory(inv_idx), SlotRef::CraftGrid(grid_idx)) => {
-                let mut g = crafting_grid.get_untracked();
-                session.inventory.update(|inv| {
-                    if inv_idx < inv.slots.len() && grid_idx < g.len() {
-                        swap_or_merge_pair(&mut inv.slots[inv_idx], &mut g[grid_idx]);
-                    }
-                });
-                crafting_grid.set(g);
-            }
-            (SlotRef::CraftGrid(grid_idx), SlotRef::Inventory(inv_idx)) => {
-                let mut g = crafting_grid.get_untracked();
-                session.inventory.update(|inv| {
-                    if inv_idx < inv.slots.len() && grid_idx < g.len() {
-                        swap_or_merge_pair(&mut g[grid_idx], &mut inv.slots[inv_idx]);
-                    }
-                });
-                crafting_grid.set(g);
-            }
-        }
-        session.sync_hotbar_from_inventory();
-    };
+    // Left-click on any inventory or crafting grid slot
+    let handle_slot_left_click = move |target: SlotRef, shift: bool, x: f64, y: f64| {
+        cursor_pos.set((x, y));
+        status_msg.set(None);
 
-    let place_single = move |from: SlotRef, to: SlotRef| -> bool {
-        if from == to {
-            return false;
-        }
-        let mut placed = false;
-        match (from, to) {
-            (SlotRef::Inventory(a), SlotRef::Inventory(b)) => {
-                session.inventory.update(|inv| {
-                    if a < inv.slots.len() && b < inv.slots.len() {
-                        let mut sa = inv.slots[a].take();
-                        let mut sb = inv.slots[b].take();
-                        placed = place_one_from_pair(&mut sa, &mut sb);
-                        inv.slots[a] = sa;
-                        inv.slots[b] = sb;
-                    }
-                });
-            }
-            (SlotRef::CraftGrid(a), SlotRef::CraftGrid(b)) => {
-                crafting_grid.update(|grid| {
-                    let mut sa = grid[a].take();
-                    let mut sb = grid[b].take();
-                    placed = place_one_from_pair(&mut sa, &mut sb);
-                    grid[a] = sa;
-                    grid[b] = sb;
-                });
-            }
-            (SlotRef::Inventory(inv_idx), SlotRef::CraftGrid(grid_idx)) => {
-                let mut g = crafting_grid.get_untracked();
-                session.inventory.update(|inv| {
-                    if inv_idx < inv.slots.len() && grid_idx < g.len() {
-                        placed = place_one_from_pair(&mut inv.slots[inv_idx], &mut g[grid_idx]);
-                    }
-                });
-                crafting_grid.set(g);
-            }
-            (SlotRef::CraftGrid(grid_idx), SlotRef::Inventory(inv_idx)) => {
-                let mut g = crafting_grid.get_untracked();
-                session.inventory.update(|inv| {
-                    if inv_idx < inv.slots.len() && grid_idx < g.len() {
-                        placed = place_one_from_pair(&mut g[grid_idx], &mut inv.slots[inv_idx]);
-                    }
-                });
-                crafting_grid.set(g);
-            }
-        }
-        if placed {
-            session.sync_hotbar_from_inventory();
-            if get_stack_at(from).is_none() {
-                selected_slot.set(None);
-            }
-        }
-        placed
-    };
-
-    let on_slot_left_click = move |target: SlotRef, shift_key: bool| {
-        let _ = play_global_sound(&SoundCue::UiClick);
-        if shift_key {
-            selected_slot.set(None);
+        // Shift+Click quick transfer (works even if cursor is empty)
+        if shift && cursor_item.get_untracked().is_none() {
             match target {
                 SlotRef::Inventory(idx) => {
                     session.inventory.update(|inv| {
                         inv.quick_transfer_slot(idx);
                     });
                     session.sync_hotbar_from_inventory();
+                    play_global_sound(&SoundCue::UiClick);
                 }
-                SlotRef::CraftGrid(idx) => {
+                SlotRef::CraftGrid(grid_idx) => {
                     let mut g = crafting_grid.get_untracked();
-                    if let Some(st) = g[idx].take() {
-                        let mut left = st.count;
+                    if let Some(st) = g.get_mut(grid_idx).and_then(Option::take) {
+                        let mut left = 0;
                         session.inventory.update(|inv| {
                             left = inv.add_item(&st.item_id, st.count);
                         });
                         if left > 0 {
-                            g[idx] = Some(ItemStack {
+                            g[grid_idx] = Some(ItemStack {
                                 item_id: st.item_id,
                                 count: left,
                             });
                         }
                         crafting_grid.set(g);
                         session.sync_hotbar_from_inventory();
+                        play_global_sound(&SoundCue::UiClick);
                     }
                 }
             }
             return;
         }
-        if let Some(prev) = selected_slot.get_untracked() {
-            if prev == target {
-                selected_slot.set(None);
-            } else {
-                move_or_swap(prev, target);
-                selected_slot.set(None);
-            }
-        } else if get_stack_at(target).is_some() {
-            selected_slot.set(Some(target));
-        }
-    };
 
-    let on_slot_right_click = move |target: SlotRef| {
-        if let Some(prev) = selected_slot.get_untracked() {
-            if place_single(prev, target) {
-                let _ = play_global_sound(&SoundCue::UiClick);
-            }
-        } else if let SlotRef::CraftGrid(idx) = target {
-            // Right-clicking an occupied crafting slot with empty cursor returns 1 back to inventory
-            let mut g = crafting_grid.get_untracked();
-            if let Some(st) = g[idx].as_mut() {
-                let id = st.item_id.clone();
-                let mut left = 1;
+        let mut held = cursor_item.get_untracked();
+        let changed = match target {
+            SlotRef::Inventory(idx) => {
+                let mut did = false;
                 session.inventory.update(|inv| {
-                    left = inv.add_item(&id, 1);
-                });
-                if left == 0 {
-                    st.count -= 1;
-                    if st.count == 0 {
-                        g[idx] = None;
+                    if let Some(slot) = inv.slots.get_mut(idx) {
+                        did = minecraft_left_click_slot(&mut held, slot);
                     }
-                    crafting_grid.set(g);
-                    session.sync_hotbar_from_inventory();
-                    let _ = play_global_sound(&SoundCue::UiClick);
-                }
+                });
+                did
             }
+            SlotRef::CraftGrid(grid_idx) => {
+                let mut did = false;
+                crafting_grid.update(|grid| {
+                    if let Some(slot) = grid.get_mut(grid_idx) {
+                        did = minecraft_left_click_slot(&mut held, slot);
+                    }
+                });
+                did
+            }
+        };
+        if changed {
+            cursor_item.set(held);
+            session.sync_hotbar_from_inventory();
+            play_global_sound(&SoundCue::UiClick);
         }
     };
 
-    let craft_from_output = move |craft_all: bool| {
-        let mut g = crafting_grid.get_untracked();
-        let mut total_crafted_count = 0u32;
-        let mut last_recipe = None;
-        let mut last_err = None;
-        let max_iters = if craft_all { 64 } else { 1 };
-
-        session.inventory.update(|inv| {
-            for _ in 0..max_iters {
-                match inv.craft_from_grid(&mut g) {
-                    Ok(rec) => {
-                        total_crafted_count += rec.output_count;
-                        last_recipe = Some(rec);
-                    }
-                    Err(e) => {
-                        if total_crafted_count == 0 {
-                            last_err = Some(e);
-                        }
-                        break;
-                    }
-                }
-            }
-        });
-        crafting_grid.set(g);
-
-        if let Some(crafted) = last_recipe {
-            if let Some(tier) = lookup_item(crafted.output_item).and_then(|d| d.pickaxe_tier) {
-                session.progress.update(|opt| {
-                    if let Some(p) = opt {
-                        if tier > p.tool_tier {
-                            p.tool_tier = tier;
-                        }
+    // Right-click on any inventory or crafting grid slot:
+    // - Cursor empty: pick up half of stack onto cursor
+    // - Cursor holding item: drop 1 single item into the slot!
+    let handle_slot_right_click = move |target: SlotRef, x: f64, y: f64| {
+        cursor_pos.set((x, y));
+        status_msg.set(None);
+        let mut held = cursor_item.get_untracked();
+        let changed = match target {
+            SlotRef::Inventory(idx) => {
+                let mut did = false;
+                session.inventory.update(|inv| {
+                    if let Some(slot) = inv.slots.get_mut(idx) {
+                        did = minecraft_right_click_slot(&mut held, slot);
                     }
                 });
+                did
             }
+            SlotRef::CraftGrid(grid_idx) => {
+                let mut did = false;
+                crafting_grid.update(|grid| {
+                    if let Some(slot) = grid.get_mut(grid_idx) {
+                        did = minecraft_right_click_slot(&mut held, slot);
+                    }
+                });
+                did
+            }
+        };
+        if changed {
+            cursor_item.set(held);
             session.sync_hotbar_from_inventory();
+            play_global_sound(&SoundCue::UiClick);
+        }
+    };
+
+    // Clicking the Result Slot:
+    // - Left-click: crafts 1x onto the floating cursor (or stacks onto cursor if same item)!
+    // - Shift+Click: crafts max batches directly into player inventory!
+    let handle_craft_output_click = move |shift: bool, x: f64, y: f64| {
+        cursor_pos.set((x, y));
+        let dim = active_dim();
+        let mut grid_now = crafting_grid.get_untracked();
+        let Some(matched) = match_crafting_grid_dim(&grid_now, dim) else {
+            return;
+        };
+
+        if shift {
+            let mut crafted_count = 0u32;
+            let mut last_err: Option<CraftError> = None;
+            session.inventory.update(|inv| {
+                while match_crafting_grid_dim(&grid_now, dim)
+                    .map(|r| r.id == matched.id)
+                    .unwrap_or(false)
+                {
+                    match inv.craft_from_grid_dim(&mut grid_now, dim) {
+                        Ok(_) => crafted_count += 1,
+                        Err(e) => {
+                            last_err = Some(e);
+                            break;
+                        }
+                    }
+                }
+            });
+            crafting_grid.set(grid_now);
+            session.sync_hotbar_from_inventory();
+            if crafted_count > 0 {
+                upgrade_pickaxe_if_needed(matched.output_item);
+                session.play_cue(&SoundCue::CraftSuccess);
+                let total_out = crafted_count * matched.output_count;
+                let msg = format!(
+                    "Crafted {} ×{}!",
+                    item_display_name(matched.output_item),
+                    total_out
+                );
+                status_msg.set(Some(msg.clone()));
+                session.xp_flash_text.set(Some(msg));
+            } else if last_err == Some(CraftError::InventoryFull) {
+                session.play_cue(&SoundCue::QuizWrong);
+                status_msg.set(Some(
+                    "Inventory is full — free up a slot first.".to_string(),
+                ));
+            }
+            return;
+        }
+
+        // Standard Minecraft click: lift crafted item onto floating cursor (or stack onto same cursor item)
+        let mut held = cursor_item.get_untracked();
+        let max_stack = item_max_stack(matched.output_item).max(1);
+        let can_pickup_to_cursor = match &held {
+            None => true,
+            Some(st) => {
+                st.item_id == matched.output_item && st.count + matched.output_count <= max_stack
+            }
+        };
+        if !can_pickup_to_cursor {
+            session.play_cue(&SoundCue::QuizWrong);
+            status_msg.set(Some(
+                "Drop the item on your cursor before picking up a different crafted item."
+                    .to_string(),
+            ));
+            return;
+        }
+
+        if let Some(recipe) = consume_grid_once(&mut grid_now, dim) {
+            match &mut held {
+                None => {
+                    held = Some(ItemStack {
+                        item_id: recipe.output_item.to_string(),
+                        count: recipe.output_count,
+                    });
+                }
+                Some(st) => {
+                    st.count += recipe.output_count;
+                }
+            }
+            crafting_grid.set(grid_now);
+            cursor_item.set(held);
+            upgrade_pickaxe_if_needed(recipe.output_item);
             session.play_cue(&SoundCue::CraftSuccess);
             let msg = format!(
-                "Crafted {}× {}!",
-                total_crafted_count,
-                item_display_name(crafted.output_item)
+                "Crafted {} ×{} — click a slot to place!",
+                item_display_name(recipe.output_item),
+                recipe.output_count
             );
-            session.push_caption(msg.clone());
-            status_msg.set(Some(msg));
-            selected_slot.set(None);
-        } else if let Some(CraftError::InventoryFull) = last_err {
-            session.play_cue(&SoundCue::QuizWrong);
-            status_msg.set(Some("Inventory is full — free a slot first.".to_string()));
+            status_msg.set(Some(msg.clone()));
+            session.xp_flash_text.set(Some(format!(
+                "Crafted {} ×{}!",
+                item_display_name(recipe.output_item),
+                recipe.output_count
+            )));
+        }
+    };
+
+    // Recipe Book click-to-fill into active 2x2 or 3x3 crafting grid
+    let handle_autofill = move |recipe_id: &'static str| {
+        // Return any floating cursor item first so its materials count toward crafting!
+        if let Some(st) = cursor_item.get_untracked() {
+            let mut left = 0;
+            session.inventory.update(|inv| {
+                left = inv.add_item(&st.item_id, st.count);
+            });
+            if left == 0 {
+                cursor_item.set(None);
+            } else {
+                cursor_item.set(Some(ItemStack {
+                    item_id: st.item_id,
+                    count: left,
+                }));
+            }
+        }
+
+        let dim = active_dim();
+        let mut grid_now = crafting_grid.get_untracked();
+        let mut res = Err(CraftError::MissingMaterials);
+        session.inventory.update(|inv| {
+            res = inv.autofill_grid_dim(&mut grid_now, dim, recipe_id);
+        });
+        match res {
+            Ok(recipe) => {
+                crafting_grid.set(grid_now);
+                session.sync_hotbar_from_inventory();
+                play_global_sound(&SoundCue::UiClick);
+                status_msg.set(Some(format!(
+                    "Loaded {} into the {}×{} grid — click the Result Slot to craft!",
+                    item_display_name(recipe.output_item),
+                    dim,
+                    dim
+                )));
+            }
+            Err(CraftError::RequiresCraftingTable) => {
+                session.play_cue(&SoundCue::QuizWrong);
+                status_msg.set(Some(
+                    "Needs a 3×3 Crafting Table! Craft one with 4 Oak Planks, place it, and Right-Click it."
+                        .to_string(),
+                ));
+            }
+            Err(CraftError::MissingMaterials) => {
+                session.play_cue(&SoundCue::QuizWrong);
+                status_msg.set(Some(
+                    "Not enough materials yet — mine more blocks first!".to_string(),
+                ));
+            }
+            Err(CraftError::InventoryFull) => {
+                session.play_cue(&SoundCue::QuizWrong);
+                status_msg.set(Some(
+                    "Clear a slot in your inventory to swap crafting grid items.".to_string(),
+                ));
+            }
+            Err(CraftError::UnknownRecipe) => {}
+        }
+    };
+
+    let drop_cursor_item_to_world = move |_: web_sys::MouseEvent| {
+        if let Some(st) = cursor_item.get_untracked() {
+            cursor_item.set(None);
+            on_drop_item.run((st.item_id.clone(), st.count));
+            play_global_sound(&SoundCue::UiClick);
+            status_msg.set(Some(format!(
+                "Dropped {} ×{} into the world.",
+                item_display_name(&st.item_id),
+                st.count
+            )));
+        }
+    };
+
+    let on_keydown = move |ev: web_sys::KeyboardEvent| {
+        if let Some(el) = modal_ref.get_untracked() {
+            trap_tab_in_container(&ev, el.as_ref());
+        }
+        let code = ev.code();
+        let km = session.settings.get_untracked().keymap;
+        if ev.key() == "Escape" || code == km.inventory {
+            ev.prevent_default();
+            ev.stop_propagation();
+            close.run(());
         }
     };
 
     view! {
-        // Outer closure reads ONLY `session.inventory_open.get()` so slot selection,
-        // 2x2 grid placement, and crafting updates NEVER remount the dialog or trigger Effect loops.
         {move || {
-            if !session.inventory_open.get() {
+            // Outer closure reads ONLY `(inventory_open, crafting_table_open)` so clicking slots,
+            // moving the floating cursor, or crafting NEVER remounts the modal DOM!
+            let inv_open = session.inventory_open.get();
+            let table_open = session.crafting_table_open.get();
+            if !inv_open && !table_open {
                 return None;
             }
+            let dim = if table_open { TABLE_CRAFT_DIM } else { INVENTORY_CRAFT_DIM };
+            let grid_len = dim * dim;
+            let modal_title = if table_open {
+                "Crafting Table (3×3)"
+            } else {
+                "Inventory & Crafting (2×2)"
+            };
+            let header_icon = if table_open {
+                TextureLayer::CraftingTableTop
+            } else {
+                TextureLayer::OakPlanks
+            };
 
             Some(view! {
                 <div
-                    class="mc-scrim"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="emc-inventory-title"
-                    data-testid="inventory-modal"
-                    node_ref=modal_ref
-                    on:mousedown=move |ev: web_sys::MouseEvent| {
-                        if let Some(el) = modal_ref.get_untracked() {
-                            if ev.target().map(|t| t == *el.as_ref()).unwrap_or(false) {
-                                close.run(());
-                            }
+                    class=move || {
+                        if cursor_item.get().is_some() {
+                            "mc-modal-backdrop mc-holding-cursor"
+                        } else {
+                            "mc-modal-backdrop"
                         }
                     }
-                    on:keydown=move |ev: web_sys::KeyboardEvent| {
-                        if ev.key() == "Escape" {
-                            ev.prevent_default();
-                            ev.stop_propagation();
+                    on:pointermove=move |ev: web_sys::PointerEvent| {
+                        cursor_pos.set((ev.client_x() as f64, ev.client_y() as f64));
+                    }
+                    on:click=move |_| {
+                        if cursor_item.get_untracked().is_some() {
+                            // Clicking outside while holding an item returns it safely instead of losing it
+                            if let Some(st) = cursor_item.get_untracked() {
+                                let mut left = 0;
+                                session.inventory.update(|inv| {
+                                    left = inv.add_item(&st.item_id, st.count);
+                                });
+                                if left == 0 {
+                                    cursor_item.set(None);
+                                } else {
+                                    cursor_item.set(Some(ItemStack {
+                                        item_id: st.item_id,
+                                        count: left,
+                                    }));
+                                }
+                                session.sync_hotbar_from_inventory();
+                                play_global_sound(&SoundCue::UiClick);
+                            }
+                        } else {
                             close.run(());
-                        } else if let Some(el) = modal_ref.get_untracked() {
-                            trap_tab_in_container(&ev, el.as_ref());
                         }
                     }
                 >
-                    <McSilverPanel style="width:min(1020px,95vw);max-height:90vh;display:flex;flex-direction:column;">
-                        <McDirtHeader
-                            title=Signal::derive(|| "Inventory & Crafting (E)".to_string())
-                            title_id="emc-inventory-title"
-                            icon=TextureLayer::OakPlanks
-                            bob_icon=false
-                            on_close=close
-                        />
+                    <div
+                        node_ref=modal_ref
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label=modal_title
+                        tabindex="-1"
+                        data-testid="inventory-modal"
+                        data-craft-mode=if table_open { "crafting-table" } else { "inventory" }
+                        on:click=move |ev: web_sys::MouseEvent| ev.stop_propagation()
+                        on:contextmenu=move |ev: web_sys::MouseEvent| ev.prevent_default()
+                        on:keydown=on_keydown
+                        style="width: min(1020px, 96vw); max-height: 92vh; display: flex; flex-direction: column;"
+                    >
+                        <McSilverPanel>
+                            <McDirtHeader
+                                title=modal_title.to_string()
+                                icon=header_icon
+                                on_close=close
+                            />
 
-                        {move || {
-                            let inv = session.inventory.get();
-                            let grid = crafting_grid.get();
-                            let sel = selected_slot.get();
-                            let only_ready = craftable_only.get();
-                            let active_hotbar = session.active_hotbar_slot.get();
-                            let matched_recipe = match_crafting_grid(&grid);
-                            let grid_has_items = grid.iter().any(Option::is_some);
+                            <div class="mc-inv-layout">
+                                // Left column: Official 2x2 or 3x3 Crafting Square + Arrow -> Output, then Inventory
+                                <div class="mc-inv-col">
+                                    // Official Minecraft Crafting Area
+                                    <div class="mc-mc-craft-bench" data-testid="crafting-bench">
+                                        <div class="mc-mc-craft-header">
+                                            <span class="mc-px" style="font-size: 16px; color: #1E1E24;">
+                                                {if table_open {
+                                                    "Crafting Table (3×3)"
+                                                } else {
+                                                    "Crafting (2×2)"
+                                                }}
+                                            </span>
+                                            <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                                                {move || {
+                                                    cursor_item.get().map(|st| {
+                                                        view! {
+                                                            <McChip tone="gold">
+                                                                {format!(
+                                                                    "Holding: {} ×{}",
+                                                                    item_display_name(&st.item_id),
+                                                                    st.count
+                                                                )}
+                                                            </McChip>
+                                                            <McButton
+                                                                variant=McButtonVariant::Stone
+                                                                aria_label="Drop floating item into world"
+                                                                on_click=Callback::new(drop_cursor_item_to_world)
+                                                            >
+                                                                "Drop to World"
+                                                            </McButton>
+                                                        }
+                                                    })
+                                                }}
+                                                <McButton
+                                                    variant=McButtonVariant::Stone
+                                                    disabled=Signal::derive(move || {
+                                                        crafting_grid.get().iter().all(Option::is_none)
+                                                    })
+                                                    on_click=Callback::new(move |_| {
+                                                        return_grid_only();
+                                                        play_global_sound(&SoundCue::UiClick);
+                                                    })
+                                                >
+                                                    "Return Grid"
+                                                </McButton>
+                                            </div>
+                                        </div>
 
-                            // Combined view (inventory + items sitting in 2x2 grid) for Recipe Book readiness
-                            let mut combined_inv = inv.clone();
-                            let mut g_tmp = grid.clone();
-                            let _ = combined_inv.return_grid_to_inventory(&mut g_tmp);
-
-                            let ready_count = CRAFTING_RECIPES
-                                .iter()
-                                .filter(|r| combined_inv.has_recipe_materials(r))
-                                .count();
-                            let ready_tone = if ready_count > 0 { "xp" } else { "gold" };
-                            let total_items = inv.total_item_count()
-                                + grid.iter().filter_map(|s| s.as_ref().map(|x| x.count)).sum::<u32>();
-
-                            let sel_stack = sel.and_then(|sref| match sref {
-                                SlotRef::Inventory(i) => inv.slot(i).cloned(),
-                                SlotRef::CraftGrid(i) => grid.get(i).cloned().flatten(),
-                            });
-
-                            view! {
-                                <div class="mc-inv-layout">
-                                    // Left Column: Official Minecraft 2x2 Crafting Bench + Backpack + Hotbar
-                                    <section class="mc-inv-col" aria-label="2x2 Crafting and player inventory">
-                                        // Top Workbench Strip: 2x2 Square -> Arrow -> Output Slot
-                                        <div class="mc-mc-craft-bench" data-testid="crafting-bench-2x2">
-                                            <div class="mc-mc-craft-header">
-                                                <h3 class="mc-px" style="margin:0;color:#20202A;text-shadow:none;">
-                                                    "CRAFTING"
-                                                </h3>
-                                                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                                                    <McChip tone="gold">
-                                                        {format!("{total_items} items")}
-                                                    </McChip>
-                                                    {grid_has_items.then(|| view! {
+                                        <div class="mc-mc-craft-row">
+                                            // 2x2 or 3x3 Square Crafting Grid
+                                            <div
+                                                class=if table_open {
+                                                    "mc-craft-grid-3x3"
+                                                } else {
+                                                    "mc-craft-grid-2x2"
+                                                }
+                                                role="grid"
+                                                aria-label=if table_open {
+                                                    "3 by 3 crafting table grid"
+                                                } else {
+                                                    "2 by 2 crafting grid"
+                                                }
+                                                data-testid=if table_open {
+                                                    "crafting-grid-3x3"
+                                                } else {
+                                                    "crafting-grid-2x2"
+                                                }
+                                            >
+                                                {(0..grid_len).map(|g_idx| {
+                                                    let row = g_idx / dim + 1;
+                                                    let col = g_idx % dim + 1;
+                                                    view! {
                                                         <button
                                                             type="button"
-                                                            class="mc-btn"
-                                                            style="padding:4px 9px;font-size:12px;"
-                                                            data-testid="crafting-clear-grid"
-                                                            on:click=move |_| {
-                                                                let _ = play_global_sound(&SoundCue::UiClick);
-                                                                return_grid_items();
-                                                                selected_slot.set(None);
+                                                            class=move || {
+                                                                let holding = cursor_item.get().is_some();
+                                                                if holding {
+                                                                    "mc-inv-slot mc-craft-slot mc-inv-slot--drop-target"
+                                                                } else {
+                                                                    "mc-inv-slot mc-craft-slot"
+                                                                }
+                                                            }
+                                                            data-testid=format!("craft-grid-{g_idx}")
+                                                            title=move || {
+                                                                crafting_grid
+                                                                    .get()
+                                                                    .get(g_idx)
+                                                                    .cloned()
+                                                                    .flatten()
+                                                                    .map(|s| format!(
+                                                                        "{} ×{} — Click to pick up, Right-click for half/1, Shift+Click to return",
+                                                                        item_display_name(&s.item_id),
+                                                                        s.count
+                                                                    ))
+                                                                    .unwrap_or_else(|| {
+                                                                        format!("Crafting slot ({row},{col}) — Left-click to place stack, Right-click to place 1")
+                                                                    })
+                                                            }
+                                                            on:click=move |ev: web_sys::MouseEvent| {
+                                                                handle_slot_left_click(
+                                                                    SlotRef::CraftGrid(g_idx),
+                                                                    ev.shift_key(),
+                                                                    ev.client_x() as f64,
+                                                                    ev.client_y() as f64,
+                                                                );
+                                                            }
+                                                            on:contextmenu=move |ev: web_sys::MouseEvent| {
+                                                                ev.prevent_default();
+                                                                handle_slot_right_click(
+                                                                    SlotRef::CraftGrid(g_idx),
+                                                                    ev.client_x() as f64,
+                                                                    ev.client_y() as f64,
+                                                                );
                                                             }
                                                         >
-                                                            "Return Items"
-                                                        </button>
-                                                    })}
-                                                </div>
-                                            </div>
-
-                                            <div class="mc-mc-craft-row">
-                                                // Official 2x2 Crafting Square
-                                                <div class="mc-craft-grid-2x2" data-testid="crafting-grid-2x2" role="group" aria-label="2 by 2 crafting grid">
-                                                    {(0..CRAFTING_GRID_SLOTS).map(|g_idx| {
-                                                        let stack = grid[g_idx].clone();
-                                                        let slot_ref = SlotRef::CraftGrid(g_idx);
-                                                        let is_sel = sel == Some(slot_ref);
-                                                        let slot_label = match g_idx {
-                                                            0 => "Top-Left",
-                                                            1 => "Top-Right",
-                                                            2 => "Bottom-Left",
-                                                            _ => "Bottom-Right",
-                                                        };
-                                                        let title = stack
-                                                            .as_ref()
-                                                            .map(|s| format!("Crafting {slot_label}: {} (x{}) — Click to pick up, Right-click to place 1", item_display_name(&s.item_id), s.count))
-                                                            .unwrap_or_else(|| format!("Crafting {slot_label}: Empty — Click with selected item, or Right-click to place 1"));
-                                                        let cls = if is_sel {
-                                                            "mc-inv-slot mc-craft-slot mc-inv-slot--selected"
-                                                        } else {
-                                                            "mc-inv-slot mc-craft-slot"
-                                                        };
-                                                        view! {
-                                                            <button
-                                                                type="button"
-                                                                class=cls
-                                                                title=title.clone()
-                                                                aria-label=title
-                                                                data-testid=format!("craft-grid-{g_idx}")
-                                                                on:click=move |ev: web_sys::MouseEvent| {
-                                                                    on_slot_left_click(slot_ref, ev.shift_key());
-                                                                }
-                                                                on:contextmenu=move |ev: web_sys::MouseEvent| {
-                                                                    ev.prevent_default();
-                                                                    on_slot_right_click(slot_ref);
-                                                                }
-                                                            >
-                                                                {stack.map(|st| {
-                                                                    let vis = item_visual(&st.item_id);
-                                                                    let cnt = st.count;
-                                                                    view! {
-                                                                        <>
+                                                            {move || {
+                                                                crafting_grid
+                                                                    .get()
+                                                                    .get(g_idx)
+                                                                    .cloned()
+                                                                    .flatten()
+                                                                    .map(|st| {
+                                                                        let vis = item_visual(&st.item_id);
+                                                                        let cnt = st.count;
+                                                                        view! {
                                                                             {render_item_visual(vis, 34)}
                                                                             {(cnt > 1).then(|| view! {
                                                                                 <span class="mc-slot-count">{cnt}</span>
                                                                             })}
-                                                                        </>
-                                                                    }
-                                                                })}
-                                                            </button>
-                                                        }
-                                                    }).collect::<Vec<_>>()}
-                                                </div>
+                                                                        }
+                                                                    })
+                                                            }}
+                                                        </button>
+                                                    }
+                                                }).collect_view()}
+                                            </div>
 
-                                                // Official Minecraft Chunky Pixel Arrow ->
-                                                <div
-                                                    class=if matched_recipe.is_some() {
+                                            // Official Minecraft Crafting Arrow
+                                            <div
+                                                class=move || {
+                                                    let ready = match_crafting_grid_dim(&crafting_grid.get(), dim).is_some();
+                                                    if ready {
                                                         "mc-craft-arrow mc-craft-arrow--ready"
                                                     } else {
                                                         "mc-craft-arrow"
                                                     }
-                                                    data-testid="crafting-arrow"
-                                                    aria-hidden="true"
-                                                >
-                                                    <svg viewBox="0 0 36 24" width="44" height="30" shape-rendering="crispEdges">
-                                                        <polygon
-                                                            points="0,8 20,8 20,2 34,12 20,22 20,16 0,16"
-                                                            fill="currentColor"
-                                                            stroke="#000000"
-                                                            stroke-width="2"
-                                                        />
-                                                    </svg>
-                                                </div>
-
-                                                // Result Output Slot
-                                                <div class="mc-craft-output-wrap">
-                                                    {match matched_recipe {
-                                                        Some(rec) => {
-                                                            let out_name = item_display_name(rec.output_item);
-                                                            let out_vis = item_visual(rec.output_item);
-                                                            let out_cnt = rec.output_count;
-                                                            let out_title = format!("Click to craft {out_name} ×{out_cnt} (Shift+Click to craft all)");
-                                                            view! {
-                                                                <button
-                                                                    type="button"
-                                                                    class="mc-inv-slot mc-craft-output mc-craft-output--ready"
-                                                                    title=out_title.clone()
-                                                                    aria-label=out_title
-                                                                    data-testid="crafting-output-slot"
-                                                                    on:click=move |ev: web_sys::MouseEvent| {
-                                                                        craft_from_output(ev.shift_key());
-                                                                    }
-                                                                >
-                                                                    {render_item_visual(out_vis, 38)}
-                                                                    {(out_cnt > 1).then(|| view! {
-                                                                        <span class="mc-slot-count">{out_cnt}</span>
-                                                                    })}
-                                                                </button>
-                                                                <div class="mc-craft-output-label" data-testid="crafting-output-label">
-                                                                    {format!("{out_name} ×{out_cnt}")}
-                                                                </div>
-                                                            }.into_any()
-                                                        }
-                                                        None => view! {
-                                                            <button
-                                                                type="button"
-                                                                class="mc-inv-slot mc-craft-output"
-                                                                disabled=true
-                                                                title="Place materials in the 2×2 square to preview & craft"
-                                                                aria-label="Crafting output slot (empty)"
-                                                                data-testid="crafting-output-slot"
-                                                            />
-                                                            <div class="mc-craft-output-label mc-craft-output-label--muted">
-                                                                "Result"
-                                                            </div>
-                                                        }.into_any(),
-                                                    }}
-                                                </div>
-                                            </div>
-
-                                            <div class="mc-craft-hint">
-                                                "Click an item below, then Left-click a 2×2 slot to move stack or Right-click to place 1. Click the output slot to craft!"
-                                            </div>
-                                        </div>
-
-                                        // Selected Item / Holding Bar (or Empty Notice)
-                                        {match (sel, sel_stack) {
-                                            (Some(sref), Some(st)) => {
-                                                let name = item_display_name(&st.item_id).to_string();
-                                                let cat = lookup_item(&st.item_id)
-                                                    .map(|d| d.category)
-                                                    .unwrap_or("Item");
-                                                let vis = item_visual(&st.item_id);
-                                                let inv_idx_opt = match sref {
-                                                    SlotRef::Inventory(i) => Some(i),
-                                                    SlotRef::CraftGrid(_) => None,
-                                                };
-                                                view! {
-                                                    <McPanel dark=true style="padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                                                        <div style="display:flex;align-items:center;gap:8px;">
-                                                            {render_item_visual(vis, 26)}
-                                                            <div>
-                                                                <div style="font-weight:700;color:var(--xp-green);font-size:14px;">
-                                                                    {format!("Holding: {name} ×{} ({cat})", st.count)}
-                                                                </div>
-                                                                <div style="font-size:12px;color:var(--text-muted-on-dark);">
-                                                                    "Left-click any slot to place stack · Right-click to place 1"
-                                                                </div>
-                                                            </div>
-                                                        </div>
-                                                        <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                                                            {inv_idx_opt.map(|i_idx| {
-                                                                let transfer_label = if i_idx < HOTBAR_SLOTS {
-                                                                    "To Backpack"
-                                                                } else {
-                                                                    "To Hotbar"
-                                                                };
-                                                                view! {
-                                                                    <McButton
-                                                                        variant=McButtonVariant::Stone
-                                                                        on_click=Callback::new(move |_| {
-                                                                            session.inventory.update(|inv| {
-                                                                                inv.quick_transfer_slot(i_idx);
-                                                                            });
-                                                                            session.sync_hotbar_from_inventory();
-                                                                            selected_slot.set(None);
-                                                                        })
-                                                                    >
-                                                                        {transfer_label}
-                                                                    </McButton>
-                                                                    <McButton
-                                                                        variant=McButtonVariant::Gold
-                                                                        on_click=Callback::new(move |_| {
-                                                                            let mut dropped_id = None;
-                                                                            session.inventory.update(|inv| {
-                                                                                if let Some(removed) = inv.consume_from_slot(i_idx, 1) {
-                                                                                    dropped_id = Some(removed.item_id);
-                                                                                }
-                                                                            });
-                                                                            if let Some(id) = dropped_id {
-                                                                                session.sync_hotbar_from_inventory();
-                                                                                on_drop_item.run((id.clone(), 1));
-                                                                                status_msg.set(Some(format!(
-                                                                                    "Dropped 1× {} into the world.",
-                                                                                    item_display_name(&id)
-                                                                                )));
-                                                                                if session.inventory.get_untracked().slot(i_idx).is_none() {
-                                                                                    selected_slot.set(None);
-                                                                                }
-                                                                            }
-                                                                        })
-                                                                    >
-                                                                        "Drop 1"
-                                                                    </McButton>
-                                                                }
-                                                            })}
-                                                        </div>
-                                                    </McPanel>
-                                                }.into_any()
-                                            }
-                                            _ => {
-                                                if total_items == 0 {
-                                                    view! {
-                                                        <div
-                                                            class="mc-panel--dark"
-                                                            data-testid="inventory-empty-notice"
-                                                            style="padding:10px 12px;font-size:14px;color:var(--text-on-dark);"
-                                                        >
-                                                            "Your inventory is empty. Mine blocks in the world and walk near dropped items to pick them up!"
-                                                        </div>
-                                                    }.into_any()
-                                                } else {
-                                                    view! { <div style="display:none;" /> }.into_any()
                                                 }
-                                            }
-                                        }}
-
-                                        {move || status_msg.get().map(|msg| view! {
-                                            <div
-                                                class="mc-panel--dark"
-                                                role="status"
-                                                data-testid="inventory-status-msg"
-                                                style="padding:8px 10px;color:var(--xp-green);font-size:14px;font-weight:700;"
+                                                aria-hidden="true"
+                                                data-testid="crafting-arrow"
                                             >
-                                                {msg}
+                                                <svg width="46" height="32" viewBox="0 0 46 32" fill="none">
+                                                    <path
+                                                        d="M2 11H27V4L44 16L27 28V21H2V11Z"
+                                                        fill="currentColor"
+                                                        stroke="#16161C"
+                                                        stroke-width="2.5"
+                                                        stroke-linejoin="miter"
+                                                    />
+                                                </svg>
                                             </div>
-                                        })}
 
-                                        // 27 Backpack slots (3 x 9)
-                                        <div style="display:flex;justify-content:space-between;align-items:center;">
-                                            <h3 class="mc-px" style="margin:0;color:#20202A;text-shadow:none;">
-                                                "BACKPACK"
-                                            </h3>
-                                            <span style="font-size:12px;color:var(--text-secondary-on-silver);">
-                                                "Click to select/move · Right-click to place 1"
-                                            </span>
-                                        </div>
-                                        <div class="mc-inv-grid" data-testid="inventory-backpack-grid">
-                                            {(HOTBAR_SLOTS..TOTAL_INVENTORY_SLOTS).map(|idx| {
-                                                let stack = inv.slot(idx).cloned();
-                                                let slot_ref = SlotRef::Inventory(idx);
-                                                let is_sel = sel == Some(slot_ref);
-                                                let title = stack
-                                                    .as_ref()
-                                                    .map(|s| format!("{} (x{}) — Click to move, Shift+Click to transfer", item_display_name(&s.item_id), s.count))
-                                                    .unwrap_or_else(|| "Empty backpack slot".to_string());
-                                                let cls = if is_sel {
-                                                    "mc-inv-slot mc-inv-slot--selected"
-                                                } else {
-                                                    "mc-inv-slot"
-                                                };
-                                                view! {
-                                                    <button
-                                                        type="button"
-                                                        class=cls
-                                                        title=title.clone()
-                                                        aria-label=title
-                                                        data-testid=format!("inv-slot-{idx}")
-                                                        on:click=move |ev: web_sys::MouseEvent| {
-                                                            on_slot_left_click(slot_ref, ev.shift_key());
-                                                        }
-                                                        on:contextmenu=move |ev: web_sys::MouseEvent| {
-                                                            ev.prevent_default();
-                                                            on_slot_right_click(slot_ref);
-                                                        }
-                                                    >
-                                                        {stack.map(|st| {
-                                                            let vis = item_visual(&st.item_id);
-                                                            let cnt = st.count;
-                                                            view! {
-                                                                <>
-                                                                    {render_item_visual(vis, 30)}
-                                                                    {(cnt > 1).then(|| view! {
-                                                                        <span class="mc-slot-count">{cnt}</span>
-                                                                    })}
-                                                                </>
-                                                            }
-                                                        })}
-                                                    </button>
-                                                }
-                                            }).collect::<Vec<_>>()}
-                                        </div>
-
-                                        // 9 Hotbar slots
-                                        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
-                                            <h3 class="mc-px" style="margin:0;color:#20202A;text-shadow:none;">
-                                                "HOTBAR (1–9)"
-                                            </h3>
-                                            <span style="font-size:12px;color:var(--text-secondary-on-silver);">
-                                                "Shift+Click to quick-move"
-                                            </span>
-                                        </div>
-                                        <div class="mc-inv-grid" data-testid="inventory-hotbar-grid">
-                                            {(0..HOTBAR_SLOTS).map(|idx| {
-                                                let stack = inv.slot(idx).cloned();
-                                                let slot_ref = SlotRef::Inventory(idx);
-                                                let is_sel = sel == Some(slot_ref);
-                                                let is_active = active_hotbar == idx;
-                                                let slot_num = idx + 1;
-                                                let title = stack
-                                                    .as_ref()
-                                                    .map(|s| format!("Hotbar {slot_num}: {} (x{})", item_display_name(&s.item_id), s.count))
-                                                    .unwrap_or_else(|| format!("Hotbar {slot_num}: Empty"));
-                                                let cls = if is_sel {
-                                                    "mc-inv-slot mc-inv-slot--selected"
-                                                } else if is_active {
-                                                    "mc-inv-slot mc-inv-slot--active"
-                                                } else {
-                                                    "mc-inv-slot"
-                                                };
-                                                view! {
-                                                    <button
-                                                        type="button"
-                                                        class=cls
-                                                        title=title.clone()
-                                                        aria-label=title
-                                                        data-testid=format!("inv-slot-{idx}")
-                                                        on:click=move |ev: web_sys::MouseEvent| {
-                                                            on_slot_left_click(slot_ref, ev.shift_key());
-                                                        }
-                                                        on:contextmenu=move |ev: web_sys::MouseEvent| {
-                                                            ev.prevent_default();
-                                                            on_slot_right_click(slot_ref);
-                                                        }
-                                                    >
-                                                        <span class="mc-hotbar-slot__num">{slot_num}</span>
-                                                        {stack.map(|st| {
-                                                            let vis = item_visual(&st.item_id);
-                                                            let cnt = st.count;
-                                                            view! {
-                                                                <>
-                                                                    {render_item_visual(vis, 30)}
-                                                                    {(cnt > 1).then(|| view! {
-                                                                        <span class="mc-slot-count">{cnt}</span>
-                                                                    })}
-                                                                </>
-                                                            }
-                                                        })}
-                                                    </button>
-                                                }
-                                            }).collect::<Vec<_>>()}
-                                        </div>
-                                    </section>
-
-                                    // Right Column: Minecraft Recipe Book with 2x2 Pattern Previews + Click-to-Fill
-                                    <section class="mc-craft-col" aria-label="Recipe book">
-                                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                                            <h3 class="mc-px" style="margin:0;color:#20202A;text-shadow:none;">
-                                                "📖 RECIPE BOOK"
-                                            </h3>
-                                            <div style="display:flex;align-items:center;gap:6px;">
-                                                <McChip tone=ready_tone>
-                                                    {format!("{ready_count} ready")}
-                                                </McChip>
+                                            // Official Result Slot (click lifts crafted item onto floating cursor!)
+                                            <div class="mc-craft-output-wrap">
                                                 <button
                                                     type="button"
-                                                    class=if only_ready { "mc-btn mc-btn--xp" } else { "mc-btn" }
-                                                    style="padding:5px 10px;font-size:13px;"
-                                                    data-testid="crafting-filter-toggle"
-                                                    on:click=move |_| {
-                                                        let _ = play_global_sound(&SoundCue::UiClick);
-                                                        craftable_only.update(|v| *v = !*v);
+                                                    class=move || {
+                                                        let ready = match_crafting_grid_dim(&crafting_grid.get(), dim).is_some();
+                                                        if ready {
+                                                            "mc-inv-slot mc-craft-output mc-craft-output--ready"
+                                                        } else {
+                                                            "mc-inv-slot mc-craft-output"
+                                                        }
+                                                    }
+                                                    data-testid="crafting-output-slot"
+                                                    disabled=move || {
+                                                        match_crafting_grid_dim(&crafting_grid.get(), dim).is_none()
+                                                    }
+                                                    title=move || {
+                                                        match_crafting_grid_dim(&crafting_grid.get(), dim)
+                                                            .map(|r| format!(
+                                                                "Click to craft {} ×{} onto cursor (Shift+Click to craft all to inventory)",
+                                                                item_display_name(r.output_item),
+                                                                r.output_count
+                                                            ))
+                                                            .unwrap_or_else(|| "Place a valid recipe in the grid to preview output".to_string())
+                                                    }
+                                                    on:click=move |ev: web_sys::MouseEvent| {
+                                                        handle_craft_output_click(
+                                                            ev.shift_key(),
+                                                            ev.client_x() as f64,
+                                                            ev.client_y() as f64,
+                                                        );
                                                     }
                                                 >
-                                                    {if only_ready { "Craftable Only" } else { "All Recipes" }}
+                                                    {move || {
+                                                        match_crafting_grid_dim(&crafting_grid.get(), dim).map(|r| {
+                                                            let vis = item_visual(r.output_item);
+                                                            let cnt = r.output_count;
+                                                            view! {
+                                                                {render_item_visual(vis, 38)}
+                                                                {(cnt > 1).then(|| view! {
+                                                                    <span class="mc-slot-count">{cnt}</span>
+                                                                })}
+                                                            }
+                                                        })
+                                                    }}
                                                 </button>
+                                                {move || {
+                                                    match match_crafting_grid_dim(&crafting_grid.get(), dim) {
+                                                        Some(r) => view! {
+                                                            <span class="mc-craft-output-label">
+                                                                {format!("{} ×{}", item_display_name(r.output_item), r.output_count)}
+                                                            </span>
+                                                        }.into_any(),
+                                                        None => view! {
+                                                            <span class="mc-craft-output-label mc-craft-output-label--muted">
+                                                                "Result"
+                                                            </span>
+                                                        }.into_any(),
+                                                    }
+                                                }}
                                             </div>
                                         </div>
 
-                                        <div class="mc-craft-list" data-testid="crafting-recipe-list">
-                                            {
-                                                let mut recipes: Vec<_> = CRAFTING_RECIPES
+                                        <div class="mc-craft-hint">
+                                            "Left-click a block to lift & float it · Left-click slot to drop stack · Right-click to drop 1 (or split half) · Shift+Click to quick-move."
+                                        </div>
+                                    </div>
+
+                                    {move || {
+                                        status_msg.get().map(|msg| {
+                                            view! {
+                                                <div
+                                                    role="status"
+                                                    style="padding: 8px 10px; background: #222632; color: #F5F5FA; border: 2px solid #000000; font-size: 13px;"
+                                                >
+                                                    {msg}
+                                                </div>
+                                            }
+                                        })
+                                    }}
+
+                                    // Player Backpack (27 slots: 9..36)
+                                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                        <span class="mc-px" style="font-size: 15px; color: #1E1E24;">
+                                            "Inventory (27)"
+                                        </span>
+                                        {move || {
+                                            let inv = session.inventory.get();
+                                            let held_n = cursor_item.get().map(|s| s.count).unwrap_or(0);
+                                            let grid_n: u32 = crafting_grid
+                                                .get()
+                                                .iter()
+                                                .filter_map(|c| c.as_ref().map(|s| s.count))
+                                                .sum();
+                                            let total = inv.total_item_count() + grid_n + held_n;
+                                            let tone = if total == 0 { "" } else { "gold" };
+                                            view! {
+                                                <McChip tone=tone>
+                                                    {if total == 0 {
+                                                        "Empty — Mine blocks to collect!".to_string()
+                                                    } else {
+                                                        format!("{total} items")
+                                                    }}
+                                                </McChip>
+                                            }
+                                        }}
+                                    </div>
+
+                                    <div class="mc-inv-grid" role="grid" aria-label="Backpack slots" data-testid="inventory-backpack-grid">
+                                        {(HOTBAR_SLOTS..TOTAL_INVENTORY_SLOTS).map(|idx| {
+                                            view! {
+                                                <button
+                                                    type="button"
+                                                    class=move || {
+                                                        if cursor_item.get().is_some() {
+                                                            "mc-inv-slot mc-inv-slot--drop-target"
+                                                        } else {
+                                                            "mc-inv-slot"
+                                                        }
+                                                    }
+                                                    data-testid=format!("inv-slot-{idx}")
+                                                    title=move || {
+                                                        session.inventory.get().slot(idx)
+                                                            .map(|s| format!(
+                                                                "{} ×{} — Left-click to pick up, Right-click for half, Shift+Click to quick-move",
+                                                                item_display_name(&s.item_id),
+                                                                s.count
+                                                            ))
+                                                            .unwrap_or_else(|| "Empty backpack slot".to_string())
+                                                    }
+                                                    on:click=move |ev: web_sys::MouseEvent| {
+                                                        handle_slot_left_click(
+                                                            SlotRef::Inventory(idx),
+                                                            ev.shift_key(),
+                                                            ev.client_x() as f64,
+                                                            ev.client_y() as f64,
+                                                        );
+                                                    }
+                                                    on:contextmenu=move |ev: web_sys::MouseEvent| {
+                                                        ev.prevent_default();
+                                                        handle_slot_right_click(
+                                                            SlotRef::Inventory(idx),
+                                                            ev.client_x() as f64,
+                                                            ev.client_y() as f64,
+                                                        );
+                                                    }
+                                                >
+                                                    {move || {
+                                                        session.inventory.get().slot(idx).cloned().map(|st| {
+                                                            let vis = item_visual(&st.item_id);
+                                                            let cnt = st.count;
+                                                            view! {
+                                                                {render_item_visual(vis, 30)}
+                                                                {(cnt > 1).then(|| view! {
+                                                                    <span class="mc-slot-count">{cnt}</span>
+                                                                })}
+                                                            }
+                                                        })
+                                                    }}
+                                                </button>
+                                            }
+                                        }).collect_view()}
+                                    </div>
+
+                                    // Hotbar (9 slots: 0..9)
+                                    <span class="mc-px" style="font-size: 15px; color: #1E1E24; margin-top: 2px;">
+                                        "Hotbar (Keys 1–9)"
+                                    </span>
+                                    <div class="mc-inv-grid" role="grid" aria-label="Hotbar slots" data-testid="inventory-hotbar-grid">
+                                        {(0..HOTBAR_SLOTS).map(|idx| {
+                                            view! {
+                                                <button
+                                                    type="button"
+                                                    class=move || {
+                                                        let active = session.active_hotbar_slot.get() == idx;
+                                                        let holding = cursor_item.get().is_some();
+                                                        match (active, holding) {
+                                                            (true, true) => "mc-inv-slot mc-inv-slot--active mc-inv-slot--drop-target",
+                                                            (true, false) => "mc-inv-slot mc-inv-slot--active",
+                                                            (false, true) => "mc-inv-slot mc-inv-slot--drop-target",
+                                                            (false, false) => "mc-inv-slot",
+                                                        }
+                                                    }
+                                                    data-testid=format!("inv-hotbar-slot-{idx}")
+                                                    title=move || {
+                                                        session.inventory.get().slot(idx)
+                                                            .map(|s| format!(
+                                                                "Hotbar {} — {} ×{} (Left-click to pick up, Right-click for half)",
+                                                                idx + 1,
+                                                                item_display_name(&s.item_id),
+                                                                s.count
+                                                            ))
+                                                            .unwrap_or_else(|| format!("Hotbar slot {} (Empty)", idx + 1))
+                                                    }
+                                                    on:click=move |ev: web_sys::MouseEvent| {
+                                                        handle_slot_left_click(
+                                                            SlotRef::Inventory(idx),
+                                                            ev.shift_key(),
+                                                            ev.client_x() as f64,
+                                                            ev.client_y() as f64,
+                                                        );
+                                                    }
+                                                    on:contextmenu=move |ev: web_sys::MouseEvent| {
+                                                        ev.prevent_default();
+                                                        handle_slot_right_click(
+                                                            SlotRef::Inventory(idx),
+                                                            ev.client_x() as f64,
+                                                            ev.client_y() as f64,
+                                                        );
+                                                    }
+                                                >
+                                                    <span class="mc-hotbar-slot__num">{idx + 1}</span>
+                                                    {move || {
+                                                        session.inventory.get().slot(idx).cloned().map(|st| {
+                                                            let vis = item_visual(&st.item_id);
+                                                            let cnt = st.count;
+                                                            view! {
+                                                                {render_item_visual(vis, 30)}
+                                                                {(cnt > 1).then(|| view! {
+                                                                    <span class="mc-slot-count">{cnt}</span>
+                                                                })}
+                                                            }
+                                                        })
+                                                    }}
+                                                </button>
+                                            }
+                                        }).collect_view()}
+                                    </div>
+                                </div>
+
+                                // Right column: Official Minecraft Recipe Book (2x2 & 3x3 pattern guides + click-to-fill)
+                                <div class="mc-craft-col" data-testid="crafting-panel">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                        <span class="mc-px" style="font-size: 16px; color: #1E1E24;">
+                                            "Recipe Book"
+                                        </span>
+                                        <div style="display: flex; gap: 6px; align-items: center;">
+                                            {move || {
+                                                let mut combined = session.inventory.get();
+                                                for st in crafting_grid.get().into_iter().flatten() {
+                                                    combined.add_item(&st.item_id, st.count);
+                                                }
+                                                if let Some(st) = cursor_item.get() {
+                                                    combined.add_item(&st.item_id, st.count);
+                                                }
+                                                let ready_count = CRAFTING_RECIPES
                                                     .iter()
-                                                    .filter(|r| !only_ready || combined_inv.has_recipe_materials(r))
-                                                    .collect();
-                                                recipes.sort_by_key(|r| !combined_inv.has_recipe_materials(r));
+                                                    .filter(|r| (!r.requires_table || table_open) && combined.has_recipe_materials(r))
+                                                    .count();
+                                                let ready_tone = if ready_count > 0 { "xp" } else { "" };
+                                                view! {
+                                                    <McChip tone=ready_tone>
+                                                        {format!("{ready_count} ready")}
+                                                    </McChip>
+                                                }
+                                            }}
+                                            <McButton
+                                                variant=McButtonVariant::Stone
+                                                on_click=Callback::new(move |_| {
+                                                    craftable_only.update(|v| *v = !*v);
+                                                    play_global_sound(&SoundCue::UiClick);
+                                                })
+                                            >
+                                                {move || if craftable_only.get() { "All Recipes" } else { "Craftable Only" }}
+                                            </McButton>
+                                        </div>
+                                    </div>
 
-                                                if recipes.is_empty() {
-                                                    vec![view! {
-                                                        <div class="mc-panel--dark" style="padding:12px;font-size:14px;">
-                                                            "No craftable recipes yet — gather blocks in the world or switch to All Recipes to see every 2×2 pattern."
-                                                        </div>
-                                                    }.into_any()]
-                                                } else {
-                                                    recipes.into_iter().map(|recipe| {
-                                                        let recipe_id = recipe.id;
-                                                        let has_mats = combined_inv.has_recipe_materials(recipe);
-                                                        let out_name = item_display_name(recipe.output_item);
-                                                        let out_vis = item_visual(recipe.output_item);
-                                                        let out_count = recipe.output_count;
-                                                        let preview = recipe.preview_grid();
-                                                        let badge_txt = if recipe.is_shaped() { "2×2 Pattern" } else { "Any Slot" };
+                                    <div class="mc-craft-list" role="list" aria-label="Crafting recipes">
+                                        {move || {
+                                            let mut combined = session.inventory.get();
+                                            for st in crafting_grid.get().into_iter().flatten() {
+                                                combined.add_item(&st.item_id, st.count);
+                                            }
+                                            if let Some(st) = cursor_item.get() {
+                                                combined.add_item(&st.item_id, st.count);
+                                            }
+                                            let only_ready = craftable_only.get();
 
-                                                        let ing_views: Vec<_> = recipe
-                                                            .ingredients
-                                                            .iter()
-                                                            .map(|ing| {
-                                                                let owned = combined_inv.count_of(ing.item_id);
-                                                                let ok = owned >= ing.count;
-                                                                let ing_name = item_display_name(ing.item_id);
-                                                                let tone = if ok { "xp" } else { "red" };
-                                                                let sym = if ok { "✓" } else { "✕" };
-                                                                view! {
-                                                                    <McChip tone=tone>
-                                                                        {format!("{sym} {ing_name} {owned}/{}", ing.count)}
-                                                                    </McChip>
-                                                                }
-                                                            })
-                                                            .collect();
+                                            let matching: Vec<_> = CRAFTING_RECIPES
+                                                .iter()
+                                                .filter(|r| {
+                                                    !only_ready
+                                                        || ((!r.requires_table || table_open)
+                                                            && combined.has_recipe_materials(r))
+                                                })
+                                                .collect();
 
-                                                        view! {
-                                                            <div
-                                                                class=if has_mats {
-                                                                    "mc-panel--dark mc-recipe-card mc-recipe-card--ready"
-                                                                } else {
-                                                                    "mc-panel--dark mc-recipe-card"
-                                                                }
-                                                                data-testid=format!("recipe-{recipe_id}")
-                                                            >
-                                                                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                                                                    // Mini 2x2 Pattern Preview -> Arrow -> Output
-                                                                    <div class="mc-mini-recipe" title=recipe.description>
-                                                                        <div class="mc-mini-grid-2x2">
-                                                                            {preview.into_iter().map(|cell| {
-                                                                                view! {
-                                                                                    <div class="mc-mini-slot">
-                                                                                        {cell.map(|id| render_item_visual(item_visual(id), 16))}
-                                                                                    </div>
-                                                                                }
-                                                                            }).collect::<Vec<_>>()}
-                                                                        </div>
-                                                                        <span class="mc-mini-arrow" aria-hidden="true">"➔"</span>
-                                                                        <div class="mc-inv-slot" style="width:36px;height:36px;cursor:default;">
-                                                                            {render_item_visual(out_vis, 24)}
-                                                                            {(out_count > 1).then(|| view! {
-                                                                                <span class="mc-slot-count">{out_count}</span>
-                                                                            })}
-                                                                        </div>
-                                                                    </div>
+                                            if matching.is_empty() {
+                                                return view! {
+                                                    <McPanel>
+                                                        <p style="margin: 0; font-size: 14px; color: var(--text-dim);">
+                                                            "No recipes craftable yet. Mine Oak Logs, Stone, or Knowledge Ore and pick up the dropped blocks!"
+                                                        </p>
+                                                    </McPanel>
+                                                }.into_any();
+                                            }
 
-                                                                    <div style="flex:1;min-width:110px;">
-                                                                        <div style="font-weight:700;color:#FFFFFF;font-size:14px;">
-                                                                            {format!("{out_name} ×{out_count}")}
-                                                                        </div>
-                                                                        <div style="font-size:11px;color:var(--text-muted-on-dark);">
-                                                                            {badge_txt}
-                                                                        </div>
-                                                                    </div>
+                                            matching.into_iter().map(|recipe| {
+                                                let needs_table_now = recipe.requires_table && !table_open;
+                                                let has_mats = combined.has_recipe_materials(recipe);
+                                                let can_fill = !needs_table_now && has_mats;
+                                                let recipe_id = recipe.id;
+                                                let out_vis = item_visual(recipe.output_item);
+                                                let out_name = item_display_name(recipe.output_item);
+                                                let preview_dim = recipe.min_grid_dim();
+                                                let preview = recipe.preview_grid_dim(preview_dim);
+                                                let ing_chips = recipe.ingredients.iter().map(|ing| {
+                                                    let owned = combined.count_of(ing.item_id);
+                                                    let ok = owned >= ing.count;
+                                                    let tone = if ok { "xp" } else { "" };
+                                                    view! {
+                                                        <McChip tone=tone>
+                                                            {format!(
+                                                                "{} {}/{}",
+                                                                item_display_name(ing.item_id),
+                                                                owned,
+                                                                ing.count
+                                                            )}
+                                                        </McChip>
+                                                    }
+                                                }).collect_view();
 
-                                                                    <McButton
-                                                                        variant=if has_mats { McButtonVariant::Xp } else { McButtonVariant::Stone }
-                                                                        disabled=Signal::derive(move || !has_mats)
-                                                                        id=format!("craft-btn-{recipe_id}")
-                                                                        on_click=Callback::new(move |_| {
-                                                                            let mut g = crafting_grid.get_untracked();
-                                                                            let mut res = Err(CraftError::UnknownRecipe);
-                                                                            session.inventory.update(|inv| {
-                                                                                res = inv.autofill_grid(&mut g, recipe_id);
-                                                                            });
-                                                                            match res {
-                                                                                Ok(rec) => {
-                                                                                    crafting_grid.set(g);
-                                                                                    session.sync_hotbar_from_inventory();
-                                                                                    selected_slot.set(None);
-                                                                                    status_msg.set(Some(format!(
-                                                                                        "Loaded {} into the 2×2 grid — click the Result slot to craft!",
-                                                                                        item_display_name(rec.output_item)
-                                                                                    )));
-                                                                                }
-                                                                                Err(CraftError::InventoryFull) => {
-                                                                                    session.play_cue(&SoundCue::QuizWrong);
-                                                                                    status_msg.set(Some("Inventory is full — free a slot first.".to_string()));
-                                                                                }
-                                                                                Err(_) => {
-                                                                                    session.play_cue(&SoundCue::QuizWrong);
-                                                                                    status_msg.set(Some("Missing required materials.".to_string()));
-                                                                                }
+                                                view! {
+                                                    <div
+                                                        class=if can_fill { "mc-panel mc-recipe-card mc-recipe-card--ready" } else { "mc-panel mc-recipe-card" }
+                                                        role="listitem"
+                                                        data-testid=format!("recipe-{recipe_id}")
+                                                    >
+                                                        <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                                                            <div style="display: flex; align-items: center; gap: 10px; min-width: 0;">
+                                                                // Mini 2x2 or 3x3 pattern preview -> output
+                                                                <div class="mc-mini-recipe" aria-hidden="true">
+                                                                    <div class=if preview_dim == 3 { "mc-mini-grid-3x3" } else { "mc-mini-grid-2x2" }>
+                                                                        {preview.into_iter().map(|cell| {
+                                                                            view! {
+                                                                                <div class=if preview_dim == 3 { "mc-mini-slot mc-mini-slot--sm" } else { "mc-mini-slot" }>
+                                                                                    {cell.map(|cid| render_item_visual(
+                                                                                        item_visual(cid),
+                                                                                        if preview_dim == 3 { 14 } else { 18 },
+                                                                                    ))}
+                                                                                </div>
                                                                             }
-                                                                        })
-                                                                    >
-                                                                        "Fill 2×2"
-                                                                    </McButton>
+                                                                        }).collect_view()}
+                                                                    </div>
+                                                                    <span class="mc-mini-arrow">"➔"</span>
+                                                                    <div class="mc-inv-slot" style="width: 34px; height: 34px; min-height: 34px; cursor: default;">
+                                                                        {render_item_visual(out_vis, 22)}
+                                                                        {(recipe.output_count > 1).then(|| view! {
+                                                                            <span class="mc-slot-count">{recipe.output_count}</span>
+                                                                        })}
+                                                                    </div>
                                                                 </div>
-                                                                <div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:7px;">
-                                                                    {ing_views}
+
+                                                                <div style="min-width: 0;">
+                                                                    <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                                                        <span class="mc-px" style="font-size: 14px; color: #FFFFFF;">
+                                                                            {format!("{out_name} ×{}", recipe.output_count)}
+                                                                        </span>
+                                                                        {recipe.requires_table.then(|| view! {
+                                                                            <McChip tone=if table_open { "amethyst" } else { "gold" }>
+                                                                                "3×3 Table"
+                                                                            </McChip>
+                                                                        })}
+                                                                    </div>
+                                                                    <div style="font-size: 12px; color: var(--text-dim);">
+                                                                        {recipe.description}
+                                                                    </div>
                                                                 </div>
                                                             </div>
-                                                        }.into_any()
-                                                    }).collect::<Vec<_>>()
+                                                            <McButton
+                                                                variant=if can_fill { McButtonVariant::Xp } else { McButtonVariant::Stone }
+                                                                disabled=Signal::derive(move || !can_fill)
+                                                                aria_label=format!("Fill crafting grid for {out_name}")
+                                                                on_click=Callback::new(move |_| handle_autofill(recipe_id))
+                                                            >
+                                                                {if needs_table_now {
+                                                                    "Use Table"
+                                                                } else if table_open {
+                                                                    "Fill 3×3"
+                                                                } else {
+                                                                    "Fill 2×2"
+                                                                }}
+                                                            </McButton>
+                                                        </div>
+                                                        <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px;">
+                                                            {ing_chips}
+                                                        </div>
+                                                    </div>
                                                 }
-                                            }
-                                        </div>
-                                    </section>
+                                            }).collect_view().into_any()
+                                        }}
+                                    </div>
+                                </div>
+                            </div>
+                        </McSilverPanel>
+                    </div>
+
+                    // Official Minecraft Floating Cursor Stack (follows mouse pointer smoothly!)
+                    {move || {
+                        cursor_item.get().map(|st| {
+                            let vis = item_visual(&st.item_id);
+                            let cnt = st.count;
+                            view! {
+                                <div
+                                    class="mc-floating-cursor"
+                                    data-testid="floating-cursor-item"
+                                    aria-hidden="true"
+                                    style=move || {
+                                        let (x, y) = cursor_pos.get();
+                                        format!("left: {x:.1}px; top: {y:.1}px;")
+                                    }
+                                >
+                                    {render_item_visual(vis, 38)}
+                                    {(cnt > 1).then(|| view! {
+                                        <span class="mc-slot-count mc-floating-cursor__count">{cnt}</span>
+                                    })}
                                 </div>
                             }
-                        }}
-                    </McSilverPanel>
+                        })
+                    }}
                 </div>
             })
         }}
