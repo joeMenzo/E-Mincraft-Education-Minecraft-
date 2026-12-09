@@ -590,11 +590,157 @@ html[data-motion="off"] .mc-glyph-bar {
     0 0 0 2px var(--bevel-outline);
 }
 
+/* Official Minecraft 2x2 Crafting Square + Arrow -> Output Slot */
+.mc-mc-craft-bench {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: #B8B8B8;
+  box-shadow:
+    inset 2px 2px 0 #EFEFEF,
+    inset -2px -2px 0 #707070,
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-mc-craft-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mc-mc-craft-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 4px 0;
+  flex-wrap: wrap;
+}
+
+.mc-craft-grid-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, 54px);
+  grid-template-rows: repeat(2, 54px);
+  gap: 4px;
+  padding: 5px;
+  background: #9E9E9E;
+  box-shadow:
+    inset 2px 2px 0 #555555,
+    inset -2px -2px 0 #FFFFFF,
+    0 0 0 2px var(--bevel-outline);
+}
+
+.mc-craft-slot {
+  width: 54px;
+  height: 54px;
+  min-height: 54px;
+}
+
+.mc-craft-arrow {
+  display: grid;
+  place-items: center;
+  color: #6E6E78;
+  transition: color 140ms ease, transform 140ms ease;
+}
+
+.mc-craft-arrow--ready {
+  color: var(--xp-green);
+  transform: scale(1.08);
+  filter: drop-shadow(0 0 6px rgba(128, 255, 32, 0.55));
+}
+
+.mc-craft-output-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.mc-craft-output {
+  width: 64px;
+  height: 64px;
+  min-height: 64px;
+  background: #808088;
+}
+
+.mc-craft-output:disabled {
+  cursor: default;
+  opacity: 0.78;
+}
+
+.mc-craft-output--ready {
+  background: #96A690;
+  cursor: pointer;
+  box-shadow:
+    inset 0 0 0 3px var(--xp-green),
+    0 0 0 2px var(--bevel-outline),
+    0 0 14px rgba(128, 255, 32, 0.45);
+}
+
+.mc-craft-output--ready:hover {
+  background: #A8BC9E;
+  transform: translateY(-2px);
+}
+
+.mc-craft-output-label {
+  font-family: var(--font-px);
+  font-size: 12px;
+  color: #162410;
+  text-align: center;
+}
+
+.mc-craft-output-label--muted {
+  color: #4A4A55;
+}
+
+.mc-craft-hint {
+  font-size: 12px;
+  color: #2E2E38;
+  text-align: center;
+}
+
+/* Mini 2x2 Recipe Book Pattern Preview */
+.mc-mini-recipe {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mc-mini-grid-2x2 {
+  display: grid;
+  grid-template-columns: repeat(2, 22px);
+  grid-template-rows: repeat(2, 22px);
+  gap: 2px;
+  padding: 2px;
+  background: #6A6A74;
+  box-shadow: 0 0 0 2px var(--bevel-outline);
+}
+
+.mc-mini-slot {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  background: #484852;
+  box-shadow:
+    inset 1px 1px 0 #26262E,
+    inset -1px -1px 0 #7E7E8A;
+}
+
+.mc-mini-arrow {
+  font-size: 15px;
+  color: var(--gold);
+  line-height: 1;
+}
+
 .mc-craft-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 54vh;
+  max-height: 58vh;
   overflow-y: auto;
   padding: 2px;
 }

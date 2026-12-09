@@ -604,13 +604,72 @@ pub struct RecipeIngredient {
     pub count: u32,
 }
 
+pub const CRAFTING_GRID_SLOTS: usize = 4;
+
+/// 2x2 crafting grid pattern matching official Minecraft survival inventory crafting.
+/// Grid indices: `[0] [1]` (top row), `[2] [3]` (bottom row).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecipePattern {
+    /// Shaped sub-grid (1x1, 1x2, 2x1, or 2x2) that can be placed anywhere inside the 2x2 square.
+    /// If `mirrorable` is true, horizontal reflection also matches (e.g. pickaxe handle on left or right).
+    Shaped {
+        width: usize,
+        height: usize,
+        cells: &'static [Option<&'static str>],
+        mirrorable: bool,
+    },
+    /// Shapeless recipe: any arrangement of the exact required single-cell items in the 2x2 grid.
+    Shapeless,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CraftingRecipe {
     pub id: &'static str,
     pub output_item: &'static str,
     pub output_count: u32,
     pub ingredients: &'static [RecipeIngredient],
+    pub pattern: RecipePattern,
     pub description: &'static str,
+}
+
+impl CraftingRecipe {
+    /// Returns the canonical 2x2 grid layout `[top_left, top_right, bottom_left, bottom_right]`
+    /// used for Recipe Book previews and click-to-fill.
+    pub fn preview_grid(&self) -> [Option<&'static str>; CRAFTING_GRID_SLOTS] {
+        let mut out = [None; CRAFTING_GRID_SLOTS];
+        match self.pattern {
+            RecipePattern::Shaped {
+                width,
+                height,
+                cells,
+                ..
+            } => {
+                for r in 0..height.min(2) {
+                    for c in 0..width.min(2) {
+                        if let Some(&cell) = cells.get(r * width + c) {
+                            out[r * 2 + c] = cell;
+                        }
+                    }
+                }
+            }
+            RecipePattern::Shapeless => {
+                let mut cursor = 0usize;
+                for ing in self.ingredients {
+                    for _ in 0..ing.count {
+                        if cursor < CRAFTING_GRID_SLOTS {
+                            out[cursor] = Some(ing.item_id);
+                            cursor += 1;
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    pub fn is_shaped(&self) -> bool {
+        matches!(self.pattern, RecipePattern::Shaped { .. })
+    }
 }
 
 pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
@@ -622,7 +681,8 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
             item_id: "oak_log",
             count: 1,
         }],
-        description: "Saw an Oak Log into 4 building planks.",
+        pattern: RecipePattern::Shapeless,
+        description: "Place 1 Oak Log in any slot for 4 Oak Planks.",
     },
     CraftingRecipe {
         id: "sticks",
@@ -632,7 +692,13 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
             item_id: "oak_planks",
             count: 2,
         }],
-        description: "Craft sturdy handles for torches and pickaxes.",
+        pattern: RecipePattern::Shaped {
+            width: 1,
+            height: 2,
+            cells: &[Some("oak_planks"), Some("oak_planks")],
+            mirrorable: false,
+        },
+        description: "Stack 2 Oak Planks vertically (official Minecraft pattern).",
     },
     CraftingRecipe {
         id: "torch_from_flower",
@@ -640,15 +706,21 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
         output_count: 4,
         ingredients: &[
             RecipeIngredient {
-                item_id: "sticks",
-                count: 1,
-            },
-            RecipeIngredient {
                 item_id: "oak_sapling",
                 count: 1,
             },
+            RecipeIngredient {
+                item_id: "sticks",
+                count: 1,
+            },
         ],
-        description: "Light up caves and paths using a Glow Flower.",
+        pattern: RecipePattern::Shaped {
+            width: 1,
+            height: 2,
+            cells: &[Some("oak_sapling"), Some("sticks")],
+            mirrorable: false,
+        },
+        description: "Place a Glow Flower directly above a Stick.",
     },
     CraftingRecipe {
         id: "torch_from_ore",
@@ -656,15 +728,92 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
         output_count: 4,
         ingredients: &[
             RecipeIngredient {
-                item_id: "sticks",
-                count: 1,
-            },
-            RecipeIngredient {
                 item_id: "knowledge_ore",
                 count: 1,
             },
+            RecipeIngredient {
+                item_id: "sticks",
+                count: 1,
+            },
         ],
-        description: "Ignite luminous scholar torches with Knowledge Ore.",
+        pattern: RecipePattern::Shaped {
+            width: 1,
+            height: 2,
+            cells: &[Some("knowledge_ore"), Some("sticks")],
+            mirrorable: false,
+        },
+        description: "Place Knowledge Ore directly above a Stick.",
+    },
+    CraftingRecipe {
+        id: "wooden_pickaxe",
+        output_item: "wooden_pickaxe",
+        output_count: 1,
+        ingredients: &[
+            RecipeIngredient {
+                item_id: "oak_planks",
+                count: 2,
+            },
+            RecipeIngredient {
+                item_id: "sticks",
+                count: 1,
+            },
+        ],
+        pattern: RecipePattern::Shaped {
+            width: 2,
+            height: 2,
+            cells: &[Some("oak_planks"), Some("oak_planks"), Some("sticks"), None],
+            mirrorable: true,
+        },
+        description: "2 Oak Planks on top row + 1 Stick below.",
+    },
+    CraftingRecipe {
+        id: "stone_pickaxe",
+        output_item: "stone_pickaxe",
+        output_count: 1,
+        ingredients: &[
+            RecipeIngredient {
+                item_id: "stone",
+                count: 2,
+            },
+            RecipeIngredient {
+                item_id: "sticks",
+                count: 1,
+            },
+        ],
+        pattern: RecipePattern::Shaped {
+            width: 2,
+            height: 2,
+            cells: &[Some("stone"), Some("stone"), Some("sticks"), None],
+            mirrorable: true,
+        },
+        description: "2 Stone on top row + 1 Stick below (1.45x speed).",
+    },
+    CraftingRecipe {
+        id: "iron_pickaxe",
+        output_item: "iron_pickaxe",
+        output_count: 1,
+        ingredients: &[
+            RecipeIngredient {
+                item_id: "knowledge_ore",
+                count: 2,
+            },
+            RecipeIngredient {
+                item_id: "sticks",
+                count: 1,
+            },
+        ],
+        pattern: RecipePattern::Shaped {
+            width: 2,
+            height: 2,
+            cells: &[
+                Some("knowledge_ore"),
+                Some("knowledge_ore"),
+                Some("sticks"),
+                None,
+            ],
+            mirrorable: true,
+        },
+        description: "2 Knowledge Ore on top + 1 Stick below (breaks Insight Crystals!).",
     },
     CraftingRecipe {
         id: "lantern",
@@ -680,7 +829,8 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
                 count: 2,
             },
         ],
-        description: "A warm framed lantern block for trails and bases.",
+        pattern: RecipePattern::Shapeless,
+        description: "Combine 1 Torch + 2 Stone in any slots.",
     },
     CraftingRecipe {
         id: "cobblestone_from_stone",
@@ -690,7 +840,13 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
             item_id: "stone",
             count: 2,
         }],
-        description: "Chisel Stone into textured Cobblestone masonry.",
+        pattern: RecipePattern::Shaped {
+            width: 2,
+            height: 1,
+            cells: &[Some("stone"), Some("stone")],
+            mirrorable: false,
+        },
+        description: "Place 2 Stone side-by-side for Cobblestone.",
     },
     CraftingRecipe {
         id: "stone_from_deepslate",
@@ -700,7 +856,8 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
             item_id: "deepslate",
             count: 2,
         }],
-        description: "Refine Deepslate into workable Stone.",
+        pattern: RecipePattern::Shapeless,
+        description: "Combine 2 Deepslate to refine Stone.",
     },
     CraftingRecipe {
         id: "mossy_stone",
@@ -716,7 +873,8 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
                 count: 1,
             },
         ],
-        description: "Weathered overgrown stone for ruins and gardens.",
+        pattern: RecipePattern::Shapeless,
+        description: "Combine 1 Stone + 1 Grass Block.",
     },
     CraftingRecipe {
         id: "sandstone",
@@ -732,7 +890,8 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
                 count: 1,
             },
         ],
-        description: "Compact earth and stone into warm Sandstone.",
+        pattern: RecipePattern::Shapeless,
+        description: "Compact 2 Dirt + 1 Stone into Sandstone.",
     },
     CraftingRecipe {
         id: "crystal_glass",
@@ -748,7 +907,8 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
                 count: 1,
             },
         ],
-        description: "Clear cyan-tinted glass blocks for windows and labs.",
+        pattern: RecipePattern::Shapeless,
+        description: "Smelt 2 Sandstone + 1 Torch into Crystal Glass.",
     },
     CraftingRecipe {
         id: "cloud_block",
@@ -764,55 +924,8 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
                 count: 1,
             },
         ],
-        description: "Soft luminous sky blocks for floating bridges.",
-    },
-    CraftingRecipe {
-        id: "wooden_pickaxe",
-        output_item: "wooden_pickaxe",
-        output_count: 1,
-        ingredients: &[
-            RecipeIngredient {
-                item_id: "oak_planks",
-                count: 3,
-            },
-            RecipeIngredient {
-                item_id: "sticks",
-                count: 2,
-            },
-        ],
-        description: "Classic starter mining pickaxe.",
-    },
-    CraftingRecipe {
-        id: "stone_pickaxe",
-        output_item: "stone_pickaxe",
-        output_count: 1,
-        ingredients: &[
-            RecipeIngredient {
-                item_id: "stone",
-                count: 3,
-            },
-            RecipeIngredient {
-                item_id: "sticks",
-                count: 2,
-            },
-        ],
-        description: "Mines blocks 1.45x faster than wooden tier.",
-    },
-    CraftingRecipe {
-        id: "iron_pickaxe",
-        output_item: "iron_pickaxe",
-        output_count: 1,
-        ingredients: &[
-            RecipeIngredient {
-                item_id: "knowledge_ore",
-                count: 3,
-            },
-            RecipeIngredient {
-                item_id: "sticks",
-                count: 2,
-            },
-        ],
-        description: "2.0x speed and unlocks mining Insight Crystals!",
+        pattern: RecipePattern::Shapeless,
+        description: "Weave 2 Oak Leaves + 1 Glow Flower into Cloud Blocks.",
     },
     CraftingRecipe {
         id: "beacon_of_recall",
@@ -825,19 +938,138 @@ pub const CRAFTING_RECIPES: &[CraftingRecipe] = &[
             },
             RecipeIngredient {
                 item_id: "stone",
-                count: 2,
+                count: 1,
             },
             RecipeIngredient {
                 item_id: "torch_block",
                 count: 1,
             },
         ],
-        description: "Place anywhere to create a personal recall checkpoint.",
+        pattern: RecipePattern::Shaped {
+            width: 2,
+            height: 2,
+            cells: &[
+                Some("knowledge_ore"),
+                Some("knowledge_ore"),
+                Some("stone"),
+                Some("torch_block"),
+            ],
+            mirrorable: true,
+        },
+        description: "2 Knowledge Ore on top, Stone + Torch on bottom.",
     },
 ];
 
 pub fn lookup_recipe(recipe_id: &str) -> Option<&'static CraftingRecipe> {
     CRAFTING_RECIPES.iter().find(|r| r.id == recipe_id)
+}
+
+/// Checks if a 2x2 grid matches a shaped pattern (at any valid translation offset, and mirrored if allowed).
+fn matches_shaped_2x2(
+    grid: &[Option<&str>; CRAFTING_GRID_SLOTS],
+    width: usize,
+    height: usize,
+    cells: &[Option<&str>],
+    mirrorable: bool,
+) -> bool {
+    if width == 0 || height == 0 || width > 2 || height > 2 {
+        return false;
+    }
+    let check_variant = |mirrored: bool| -> bool {
+        for off_r in 0..=(2 - height) {
+            for off_c in 0..=(2 - width) {
+                let mut ok = true;
+                for r in 0..2 {
+                    for c in 0..2 {
+                        let expected = if r >= off_r
+                            && r < off_r + height
+                            && c >= off_c
+                            && c < off_c + width
+                        {
+                            let pr = r - off_r;
+                            let pc = if mirrored {
+                                (width - 1) - (c - off_c)
+                            } else {
+                                c - off_c
+                            };
+                            cells.get(pr * width + pc).copied().flatten()
+                        } else {
+                            None
+                        };
+                        if grid[r * 2 + c] != expected {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if !ok {
+                        break;
+                    }
+                }
+                if ok {
+                    return true;
+                }
+            }
+        }
+        false
+    };
+    check_variant(false) || (mirrorable && check_variant(true))
+}
+
+/// Checks if a 2x2 grid matches a shapeless recipe (exact multiset of 1-item cells, no extra items).
+fn matches_shapeless_2x2(
+    grid: &[Option<&str>; CRAFTING_GRID_SLOTS],
+    ingredients: &[RecipeIngredient],
+) -> bool {
+    let mut present: Vec<&str> = grid.iter().filter_map(|&c| c).collect();
+    let mut expected: Vec<&str> = Vec::new();
+    for ing in ingredients {
+        for _ in 0..ing.count {
+            expected.push(canonicalize_item_id(ing.item_id));
+        }
+    }
+    if present.len() != expected.len() {
+        return false;
+    }
+    present.sort_unstable();
+    expected.sort_unstable();
+    present == expected
+}
+
+/// Evaluates the current 2x2 crafting grid and returns the matching recipe, if any.
+pub fn match_crafting_grid(
+    grid: &[Option<ItemStack>; CRAFTING_GRID_SLOTS],
+) -> Option<&'static CraftingRecipe> {
+    let ids: [Option<&str>; CRAFTING_GRID_SLOTS] = [
+        grid[0].as_ref().map(|s| canonicalize_item_id(&s.item_id)),
+        grid[1].as_ref().map(|s| canonicalize_item_id(&s.item_id)),
+        grid[2].as_ref().map(|s| canonicalize_item_id(&s.item_id)),
+        grid[3].as_ref().map(|s| canonicalize_item_id(&s.item_id)),
+    ];
+    if ids.iter().all(Option::is_none) {
+        return None;
+    }
+    // Check shaped recipes first, then shapeless
+    for recipe in CRAFTING_RECIPES {
+        if let RecipePattern::Shaped {
+            width,
+            height,
+            cells,
+            mirrorable,
+        } = recipe.pattern
+        {
+            if matches_shaped_2x2(&ids, width, height, cells, mirrorable) {
+                return Some(recipe);
+            }
+        }
+    }
+    for recipe in CRAFTING_RECIPES {
+        if matches!(recipe.pattern, RecipePattern::Shapeless)
+            && matches_shapeless_2x2(&ids, recipe.ingredients)
+        {
+            return Some(recipe);
+        }
+    }
+    None
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -871,13 +1103,12 @@ impl PlayerInventory {
         simulated.can_fit(recipe.output_item, recipe.output_count)
     }
 
-    /// Crafts `recipe_id`, strictly consuming the required ingredients and adding the output item(s).
+    /// Crafts `recipe_id` directly from inventory, consuming required materials atomically.
     pub fn craft_recipe(&mut self, recipe_id: &str) -> Result<&'static CraftingRecipe, CraftError> {
         let recipe = lookup_recipe(recipe_id).ok_or(CraftError::UnknownRecipe)?;
         if !self.has_recipe_materials(recipe) {
             return Err(CraftError::MissingMaterials);
         }
-        // Simulate first so crafting is 100% atomic if inventory has no space
         let mut next = self.clone();
         for ing in recipe.ingredients {
             if !next.remove_item(ing.item_id, ing.count) {
@@ -888,6 +1119,81 @@ impl PlayerInventory {
             return Err(CraftError::InventoryFull);
         }
         *self = next;
+        Ok(recipe)
+    }
+
+    /// Crafts 1 batch from the 2x2 crafting grid: consumes 1 item from each non-empty grid cell
+    /// and adds the output item(s) to this inventory atomically.
+    pub fn craft_from_grid(
+        &mut self,
+        grid: &mut [Option<ItemStack>; CRAFTING_GRID_SLOTS],
+    ) -> Result<&'static CraftingRecipe, CraftError> {
+        let recipe = match_crafting_grid(grid).ok_or(CraftError::MissingMaterials)?;
+        if !self.can_fit(recipe.output_item, recipe.output_count) {
+            return Err(CraftError::InventoryFull);
+        }
+        for cell in grid.iter_mut() {
+            if let Some(st) = cell.as_mut() {
+                st.count = st.count.saturating_sub(1);
+                if st.count == 0 {
+                    *cell = None;
+                }
+            }
+        }
+        self.add_item(recipe.output_item, recipe.output_count);
+        Ok(recipe)
+    }
+
+    /// Returns all items sitting in the 2x2 crafting grid back to this inventory.
+    /// Returns any overflow `(item_id, leftover_count)` stacks that did not fit.
+    pub fn return_grid_to_inventory(
+        &mut self,
+        grid: &mut [Option<ItemStack>; CRAFTING_GRID_SLOTS],
+    ) -> Vec<(String, u32)> {
+        let mut overflow = Vec::new();
+        for cell in grid.iter_mut() {
+            if let Some(st) = cell.take() {
+                let left = self.add_item(&st.item_id, st.count);
+                if left > 0 {
+                    overflow.push((st.item_id, left));
+                }
+            }
+        }
+        overflow
+    }
+
+    /// Official Minecraft Recipe Book click-to-fill: returns any current grid items to inventory,
+    /// then places 1 of each required ingredient into the 2x2 grid in the recipe's pattern.
+    pub fn autofill_grid(
+        &mut self,
+        grid: &mut [Option<ItemStack>; CRAFTING_GRID_SLOTS],
+        recipe_id: &str,
+    ) -> Result<&'static CraftingRecipe, CraftError> {
+        let recipe = lookup_recipe(recipe_id).ok_or(CraftError::UnknownRecipe)?;
+        // Return existing grid items first so they count toward available materials
+        let mut next_inv = self.clone();
+        let mut next_grid = grid.clone();
+        let overflow = next_inv.return_grid_to_inventory(&mut next_grid);
+        if !overflow.is_empty() {
+            return Err(CraftError::InventoryFull);
+        }
+        if !next_inv.has_recipe_materials(recipe) {
+            return Err(CraftError::MissingMaterials);
+        }
+        let pattern_cells = recipe.preview_grid();
+        for (idx, item_opt) in pattern_cells.into_iter().enumerate() {
+            if let Some(item_id) = item_opt {
+                if !next_inv.remove_item(item_id, 1) {
+                    return Err(CraftError::MissingMaterials);
+                }
+                next_grid[idx] = Some(ItemStack {
+                    item_id: canonicalize_item_id(item_id).to_string(),
+                    count: 1,
+                });
+            }
+        }
+        *self = next_inv;
+        *grid = next_grid;
         Ok(recipe)
     }
 }
@@ -938,35 +1244,106 @@ mod tests {
     #[test]
     fn test_crafting_checks_and_consumes_exact_materials() {
         let mut inv = PlayerInventory::empty();
-        // Cannot craft Oak Planks with empty inventory
         assert_eq!(
             inv.craft_recipe("oak_planks"),
             Err(CraftError::MissingMaterials)
         );
 
-        // Add 1 Oak Log -> craft 4 Oak Planks -> Oak Log consumed!
         assert_eq!(inv.add_item("oak_log", 1), 0);
         assert!(inv.craft_recipe("oak_planks").is_ok());
         assert_eq!(inv.count_of("oak_log"), 0);
         assert_eq!(inv.count_of("oak_planks"), 4);
 
-        // Craft 4 Sticks using 2 Oak Planks -> leaves 2 Oak Planks + 4 Sticks
         assert!(inv.craft_recipe("sticks").is_ok());
         assert_eq!(inv.count_of("oak_planks"), 2);
         assert_eq!(inv.count_of("sticks"), 4);
 
-        // Add 3 Stone -> craft Stone Pickaxe (needs 3 Stone + 2 Sticks)
-        assert_eq!(inv.add_item("stone", 3), 0);
+        assert_eq!(inv.add_item("stone", 2), 0);
         assert!(inv.craft_recipe("stone_pickaxe").is_ok());
         assert_eq!(inv.count_of("stone"), 0);
-        assert_eq!(inv.count_of("sticks"), 2);
+        assert_eq!(inv.count_of("sticks"), 3);
         assert_eq!(inv.count_of("stone_pickaxe"), 1);
+    }
+
+    #[test]
+    fn test_2x2_grid_shaped_and_shapeless_matching_and_crafting() {
+        let mut inv = PlayerInventory::empty();
+        let mut grid: [Option<ItemStack>; 4] = [None, None, None, None];
+
+        // 1. Shapeless: Oak Log in bottom-right slot [3] -> Oak Planks x4
+        grid[3] = Some(ItemStack {
+            item_id: "oak_log".to_string(),
+            count: 2,
+        });
+        assert_eq!(match_crafting_grid(&grid).map(|r| r.id), Some("oak_planks"));
+        // Crafting once consumes 1 log (leaving 1) and puts 4 planks in inventory
+        assert!(inv.craft_from_grid(&mut grid).is_ok());
+        assert_eq!(grid[3].as_ref().map(|s| s.count), Some(1));
+        assert_eq!(inv.count_of("oak_planks"), 4);
+
+        // 2. Shaped vertical: Sticks in right column ([1] + [3]) matches!
+        grid = [
+            None,
+            Some(ItemStack {
+                item_id: "oak_planks".to_string(),
+                count: 1,
+            }),
+            None,
+            Some(ItemStack {
+                item_id: "oak_planks".to_string(),
+                count: 1,
+            }),
+        ];
+        assert_eq!(match_crafting_grid(&grid).map(|r| r.id), Some("sticks"));
+
+        // Horizontal oak planks does NOT match Sticks (must be vertical like Minecraft!)
+        grid = [
+            Some(ItemStack {
+                item_id: "oak_planks".to_string(),
+                count: 1,
+            }),
+            Some(ItemStack {
+                item_id: "oak_planks".to_string(),
+                count: 1,
+            }),
+            None,
+            None,
+        ];
+        assert_eq!(match_crafting_grid(&grid), None);
+
+        // 3. Mirrored pickaxe: 2 Stone on top + 1 Stick on bottom-right matches Stone Pickaxe
+        grid = [
+            Some(ItemStack {
+                item_id: "stone".to_string(),
+                count: 1,
+            }),
+            Some(ItemStack {
+                item_id: "stone".to_string(),
+                count: 1,
+            }),
+            None,
+            Some(ItemStack {
+                item_id: "sticks".to_string(),
+                count: 1,
+            }),
+        ];
+        assert_eq!(
+            match_crafting_grid(&grid).map(|r| r.id),
+            Some("stone_pickaxe")
+        );
+
+        // 4. Recipe Book autofill places ingredients into 2x2 grid from inventory
+        inv.add_item("oak_log", 1);
+        assert!(inv.autofill_grid(&mut grid, "oak_planks").is_ok());
+        assert_eq!(match_crafting_grid(&grid).map(|r| r.id), Some("oak_planks"));
+        // Existing items from previous grid (2 stone + 1 stick) were returned safely to inventory!
+        assert_eq!(inv.count_of("stone"), 2);
+        assert_eq!(inv.count_of("sticks"), 1);
     }
 
     #[test]
     fn test_crafting_is_atomic_when_inventory_full() {
         let mut inv = PlayerInventory::empty();
-        // Fill all 36 slots with non-stackable wooden pickaxes except 2 logs in slot 0
         inv.slots[0] = Some(ItemStack {
             item_id: "oak_log".to_string(),
             count: 2,
@@ -977,12 +1354,10 @@ mod tests {
                 count: 1,
             });
         }
-        // Crafting 1 oak_log -> 4 oak_planks leaves 1 oak_log in slot 0, so zero free slots for planks!
         assert_eq!(
             inv.craft_recipe("oak_planks"),
             Err(CraftError::InventoryFull)
         );
-        // Ingredients must NOT have been lost
         assert_eq!(inv.count_of("oak_log"), 2);
     }
 }
