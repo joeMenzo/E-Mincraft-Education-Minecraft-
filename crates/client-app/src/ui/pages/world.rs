@@ -553,8 +553,17 @@ pub fn WorldPage() -> impl IntoView {
                     .map(|b| b.is_2d())
                     .unwrap_or(false);
 
+                let active_slot = session.active_hotbar_slot.get_untracked();
+                let held_pickaxe = session
+                    .inventory
+                    .get_untracked()
+                    .slot(active_slot)
+                    .and_then(|st| lookup_item(&st.item_id))
+                    .and_then(|def| def.pickaxe_tier);
+
                 sim_sv.update_value(|sim_opt| {
                     if let Some(sim) = sim_opt.as_mut() {
+                        sim.held_pickaxe = held_pickaxe;
                         if is_2d {
                             // REV-009: Run 2D movement through sim.step() so AABB collisions,
                             // locked Rune Doors, and RegionEntered events match 3D identically.
@@ -599,6 +608,26 @@ pub fn WorldPage() -> impl IntoView {
                             } else if tgt.voxel == VoxelId::CraftingTable {
                                 "Crafting Table — Right-Click or press F to craft (3×3)!"
                                     .to_string()
+                            } else if !emc_engine::sim::can_mine_with_held_pickaxe(
+                                tgt.voxel,
+                                sim.held_pickaxe,
+                            ) {
+                                match tgt.voxel.required_pickaxe_tier() {
+                                    Some(ToolTier::Wooden) => format!(
+                                        "{} — Requires a Pickaxe! Craft a Wooden Pickaxe on a Crafting Table.",
+                                        tgt.voxel.display_name()
+                                    ),
+                                    Some(ToolTier::Iron) => format!(
+                                        "{} — Requires an Iron Pickaxe!",
+                                        tgt.voxel.display_name()
+                                    ),
+                                    Some(req) => format!(
+                                        "{} — Requires a {:?} Pickaxe!",
+                                        tgt.voxel.display_name(),
+                                        req
+                                    ),
+                                    None => tgt.voxel.display_name().to_string(),
+                                }
                             } else if let Some(kid) =
                                 tgt.binding.as_ref().and_then(|b| b.ku_id.as_ref())
                             {
@@ -705,6 +734,25 @@ pub fn WorldPage() -> impl IntoView {
                             let mut gev = session.make_event(GameplayEventType::RegionEntered);
                             gev.region_id = Some(rid);
                             session.queue_event(gev, 0);
+                        }
+                        SimEvent::ToolRequired { voxel, required } => {
+                            let hint = match required {
+                                ToolTier::Wooden => format!(
+                                    "Can't mine {} with bare hands — hold a Wooden Pickaxe!",
+                                    voxel.display_name()
+                                ),
+                                ToolTier::Iron => {
+                                    format!("{} requires an Iron Pickaxe!", voxel.display_name())
+                                }
+                                other => format!(
+                                    "{} requires a {:?} Pickaxe!",
+                                    voxel.display_name(),
+                                    other
+                                ),
+                            };
+                            session.play_cue(&SoundCue::QuizWrong);
+                            session.push_caption(hint.clone());
+                            session.xp_flash_text.set(Some(hint));
                         }
                     }
                 }
@@ -1975,6 +2023,7 @@ fn apply_progress_to_sim(sim: &mut WorldSimulation, prog: &PlayerProgressDto) {
     sim.player.pitch = prog.yaw_pitch[1];
     sim.player.target_pitch = prog.yaw_pitch[1];
     sim.tool_tier = prog.tool_tier;
+    sim.held_pickaxe = None;
     sim.world.free_roam = prog.free_roam;
     sim.world.guardian_gold_border = prog.guardian_passed;
     sim.world.unlocked_regions = prog.unlocked_regions.iter().cloned().collect();

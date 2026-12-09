@@ -166,8 +166,37 @@ pub const fn pickaxe_speed_multiplier(tier: ToolTier) -> f32 {
     }
 }
 
+pub const fn tool_tier_rank(tier: ToolTier) -> u8 {
+    match tier {
+        ToolTier::Wooden => 1,
+        ToolTier::Stone => 2,
+        ToolTier::Iron => 3,
+        ToolTier::Diamond => 4,
+    }
+}
+
+/// Returns `true` if the player's currently held pickaxe (or bare hand when `None`)
+/// meets the minimum mining requirement for `voxel`.
+pub const fn can_mine_with_held_pickaxe(voxel: VoxelId, held_pickaxe: Option<ToolTier>) -> bool {
+    match voxel.required_pickaxe_tier() {
+        None => true,
+        Some(required) => match held_pickaxe {
+            Some(held) => tool_tier_rank(held) >= tool_tier_rank(required),
+            None => false,
+        },
+    }
+}
+
 pub fn break_duration_ms(voxel: VoxelId, tier: ToolTier) -> f32 {
     (voxel.base_break_ms() / pickaxe_speed_multiplier(tier)).max(120.0)
+}
+
+pub fn break_duration_ms_with_held(voxel: VoxelId, held_pickaxe: Option<ToolTier>) -> f32 {
+    let mult = match held_pickaxe {
+        Some(tier) => pickaxe_speed_multiplier(tier),
+        None => 1.0,
+    };
+    (voxel.base_break_ms() / mult).max(120.0)
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -297,6 +326,10 @@ pub enum SimEvent {
         at: [f32; 3],
     },
     RegionEntered(String),
+    ToolRequired {
+        voxel: VoxelId,
+        required: ToolTier,
+    },
 }
 
 /// Complete renderer-agnostic simulation state.
@@ -307,6 +340,9 @@ pub struct WorldSimulation {
     pub paused: bool,
     pub reduced_motion: bool,
     pub tool_tier: ToolTier,
+    /// Pickaxe currently held in the player's active hotbar slot (`None` = bare hands / holding a block).
+    pub held_pickaxe: Option<ToolTier>,
+    last_tool_warning_pos: Option<[i32; 3]>,
     pub target: Option<TargetBlock>,
     pub break_state: BreakProgressState,
     pub waypoint: Option<[f32; 3]>,
@@ -349,6 +385,8 @@ impl WorldSimulation {
             paused: false,
             reduced_motion: false,
             tool_tier: ToolTier::Wooden,
+            held_pickaxe: Some(ToolTier::Wooden),
+            last_tool_warning_pos: None,
             target: None,
             break_state: BreakProgressState::default(),
             waypoint: None,
@@ -500,14 +538,22 @@ impl WorldSimulation {
         // 8. Hold-to-break state machine (`FR-405`)
         if self.input.attack_held {
             if let Some(tgt) = self.target.clone() {
-                if tgt.voxel.is_unbreakable()
-                    || tgt.voxel == VoxelId::QuizChest
-                    || (tgt.voxel == VoxelId::InsightCrystal
-                        && !emc_core::tiers::can_break_insight_crystal(self.tool_tier))
-                {
+                if tgt.voxel.is_unbreakable() || tgt.voxel == VoxelId::QuizChest {
                     self.break_state.cancel();
+                } else if !can_mine_with_held_pickaxe(tgt.voxel, self.held_pickaxe) {
+                    self.break_state.cancel();
+                    if self.last_tool_warning_pos != Some(tgt.pos) {
+                        self.last_tool_warning_pos = Some(tgt.pos);
+                        if let Some(required) = tgt.voxel.required_pickaxe_tier() {
+                            events.push(SimEvent::ToolRequired {
+                                voxel: tgt.voxel,
+                                required,
+                            });
+                        }
+                    }
                 } else {
-                    let dur = break_duration_ms(tgt.voxel, self.tool_tier);
+                    self.last_tool_warning_pos = None;
+                    let dur = break_duration_ms_with_held(tgt.voxel, self.held_pickaxe);
                     if self.break_state.target != Some(tgt.pos) {
                         self.break_state.target = Some(tgt.pos);
                         self.break_state.elapsed_ms = 0.0;
@@ -545,6 +591,7 @@ impl WorldSimulation {
             }
         } else {
             self.break_state.cancel();
+            self.last_tool_warning_pos = None;
         }
 
         // 9. Step pooled particles & physical world item drops
@@ -571,14 +618,22 @@ impl WorldSimulation {
         let dt = dt_secs.clamp(0.001, 0.05);
         if held {
             if let Some(tgt) = self.target.clone() {
-                if tgt.voxel.is_unbreakable()
-                    || tgt.voxel == VoxelId::QuizChest
-                    || (tgt.voxel == VoxelId::InsightCrystal
-                        && !emc_core::tiers::can_break_insight_crystal(self.tool_tier))
-                {
+                if tgt.voxel.is_unbreakable() || tgt.voxel == VoxelId::QuizChest {
                     self.break_state.cancel();
+                } else if !can_mine_with_held_pickaxe(tgt.voxel, self.held_pickaxe) {
+                    self.break_state.cancel();
+                    if self.last_tool_warning_pos != Some(tgt.pos) {
+                        self.last_tool_warning_pos = Some(tgt.pos);
+                        if let Some(required) = tgt.voxel.required_pickaxe_tier() {
+                            events.push(SimEvent::ToolRequired {
+                                voxel: tgt.voxel,
+                                required,
+                            });
+                        }
+                    }
                 } else {
-                    let dur = break_duration_ms(tgt.voxel, self.tool_tier);
+                    self.last_tool_warning_pos = None;
+                    let dur = break_duration_ms_with_held(tgt.voxel, self.held_pickaxe);
                     if self.break_state.target != Some(tgt.pos) {
                         self.break_state.target = Some(tgt.pos);
                         self.break_state.elapsed_ms = 0.0;
@@ -612,6 +667,7 @@ impl WorldSimulation {
             }
         } else {
             self.break_state.cancel();
+            self.last_tool_warning_pos = None;
         }
         self.step_particles(dt);
         events
@@ -1471,5 +1527,91 @@ mod tests {
             "Cavern rescue must place player on cave floor y=11, not on roof y=21; got {}",
             sim.player.position.y
         );
+    }
+
+    #[test]
+    fn test_stone_cannot_be_broken_bare_handed_and_requires_wooden_pickaxe() {
+        let mut sim = test_sim_with_flat_floor(10);
+        let stone_pos = [8, 12, 6];
+        sim.world.set_voxel(
+            stone_pos[0],
+            stone_pos[1],
+            stone_pos[2],
+            VoxelId::StoneBlock,
+        );
+        sim.player.position = Vec3::new(8.5, 11.0, 8.5);
+        sim.player.set_yaw_pitch(0.0, 0.0);
+
+        // 1. Bare hands (held_pickaxe = None) MUST NOT break Stone!
+        sim.held_pickaxe = None;
+        sim.input.attack_held = true;
+        let mut saw_tool_required = false;
+        for _ in 0..80 {
+            for ev in sim.step(0.04) {
+                if matches!(
+                    ev,
+                    SimEvent::ToolRequired {
+                        voxel: VoxelId::StoneBlock,
+                        required: ToolTier::Wooden
+                    }
+                ) {
+                    saw_tool_required = true;
+                }
+            }
+        }
+        assert!(
+            saw_tool_required,
+            "Attempting to mine Stone bare-handed must emit ToolRequired(Wooden)"
+        );
+        assert_eq!(
+            sim.world
+                .get_voxel(stone_pos[0], stone_pos[1], stone_pos[2]),
+            VoxelId::StoneBlock,
+            "Stone block must remain intact when punched with bare hands"
+        );
+        assert_eq!(sim.break_state.stage, 0);
+
+        // 2. Equipping a Wooden Pickaxe allows mining Stone and spawns a stone drop!
+        sim.input.attack_held = false;
+        sim.step(0.04);
+        sim.held_pickaxe = Some(ToolTier::Wooden);
+        sim.input.attack_held = true;
+        let mut broke = false;
+        for _ in 0..80 {
+            for ev in sim.step(0.04) {
+                if matches!(ev, SimEvent::BlockBroken(_)) {
+                    broke = true;
+                }
+            }
+            if broke {
+                break;
+            }
+        }
+        assert!(broke, "Stone must break when holding a Wooden Pickaxe");
+        assert_eq!(
+            sim.world
+                .get_voxel(stone_pos[0], stone_pos[1], stone_pos[2]),
+            VoxelId::Air
+        );
+        assert!(sim.dropped_items.iter().any(|d| d.item_id == "stone"));
+
+        // 3. Soft blocks (Oak Log) CAN still be broken with bare hands!
+        let log_pos = [8, 12, 6];
+        sim.world
+            .set_voxel(log_pos[0], log_pos[1], log_pos[2], VoxelId::OakLog);
+        sim.held_pickaxe = None;
+        sim.input.attack_held = true;
+        let mut broke_log = false;
+        for _ in 0..60 {
+            for ev in sim.step(0.04) {
+                if matches!(ev, SimEvent::BlockBroken(_)) {
+                    broke_log = true;
+                }
+            }
+            if broke_log {
+                break;
+            }
+        }
+        assert!(broke_log, "Oak Log must still be breakable with bare hands");
     }
 }

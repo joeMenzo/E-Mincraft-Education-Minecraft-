@@ -253,6 +253,26 @@ impl VoxelId {
         )
     }
 
+    /// Minimum pickaxe tier that must be held in the active hotbar slot to mine this block.
+    /// Soft blocks (`OakLog`, `DirtBlock`, `GrassBlock`, `OakPlanks`, `CraftingTable`, `KnowledgeOre`, etc.)
+    /// return `None` and can be broken with bare hands; stone-tier blocks require at least a Wooden Pickaxe.
+    pub const fn required_pickaxe_tier(self) -> Option<emc_core::ToolTier> {
+        use emc_core::ToolTier;
+        match self {
+            Self::StoneBlock
+            | Self::Cobblestone
+            | Self::DeepslateBlock
+            | Self::SandstoneBlock
+            | Self::MossyStone
+            | Self::ChapterStone
+            | Self::LanternBlock
+            | Self::BeaconOfRecall
+            | Self::FormulaPlinth => Some(ToolTier::Wooden),
+            Self::InsightCrystal => Some(ToolTier::Iron),
+            _ => None,
+        }
+    }
+
     pub const fn is_emissive(self) -> bool {
         matches!(
             self,
